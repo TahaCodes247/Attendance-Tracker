@@ -6,6 +6,7 @@ import { SemesterProvider } from '@/features/semesters/SemesterContext'
 import { PendingCountProvider } from '@/features/calendar/PendingCountContext'
 import { CalendarPage } from '@/features/calendar/CalendarPage'
 import { PendingPage } from '@/features/pending/PendingPage'
+import { AnalyticsPage } from '@/features/analytics/AnalyticsPage'
 import { SubjectsPage } from '@/features/subjects/SubjectsPage'
 import { TimetablePage } from '@/features/timetable/TimetablePage'
 import { AppShell } from '@/components/layout/AppShell'
@@ -18,6 +19,7 @@ const futurePhaseRoutes = NAV_ITEMS.filter(
   (item) =>
     item.to !== '/' &&
     item.to !== '/pending' &&
+    item.to !== '/analytics' &&
     item.to !== '/subjects' &&
     item.to !== '/timetable',
 )
@@ -57,6 +59,7 @@ export default function App() {
               >
                 <Route index element={<CalendarPage />} />
                 <Route path="pending" element={<PendingPage />} />
+                <Route path="analytics" element={<AnalyticsPage />} />
                 <Route path="subjects" element={<SubjectsPage />} />
                 <Route path="timetable" element={<TimetablePage />} />
                 {futurePhaseRoutes.map((item) => (

@@ -314,3 +314,78 @@ export function calculateRecoveryBySessions(
     unitsAvailable,
   }
 }
+
+export interface SemesterSimulationResult {
+  totalRemainingSessions: number
+  totalRemainingUnits: number
+  attendedSessions: number
+  attendedUnits: number
+  skippedSessions: number
+  skippedUnits: number
+  projectedPresentUnits: number
+  projectedConductedUnits: number
+  projectedPercentage: number | null
+  displayProjectedPercentage: string
+  meetsTarget: boolean
+}
+
+/**
+ * Simulates semester-end attendance assuming the student attends `attendSessionCount`
+ * out of the remaining scheduled sessions (exact integer threshold check).
+ */
+export function simulateSemesterEnd(
+  presentUnits: number,
+  conductedUnits: number,
+  targetPct: number,
+  remainingWeights: ReadonlyArray<number>,
+  attendSessionCount: number,
+): SemesterSimulationResult {
+  const p = assertValidTargetPct(targetPct)
+  const weights = remainingWeights.map(normalizeWeight)
+  const totalRemainingSessions = weights.length
+  const totalRemainingUnits = weights.reduce((sum, w) => sum + w, 0)
+
+  const clampedAttend = Math.max(0, Math.min(totalRemainingSessions, Math.trunc(attendSessionCount)))
+  let attendedUnits = 0
+  for (let i = 0; i < clampedAttend; i += 1) {
+    attendedUnits += weights[i]
+  }
+
+  const skippedSessions = totalRemainingSessions - clampedAttend
+  const skippedUnits = totalRemainingUnits - attendedUnits
+  const projectedPresentUnits = presentUnits + attendedUnits
+  const projectedConductedUnits = conductedUnits + totalRemainingUnits
+
+  if (projectedConductedUnits === 0) {
+    return {
+      totalRemainingSessions,
+      totalRemainingUnits,
+      attendedSessions: clampedAttend,
+      attendedUnits,
+      skippedSessions,
+      skippedUnits,
+      projectedPresentUnits,
+      projectedConductedUnits,
+      projectedPercentage: null,
+      displayProjectedPercentage: '—',
+      meetsTarget: true,
+    }
+  }
+
+  return {
+    totalRemainingSessions,
+    totalRemainingUnits,
+    attendedSessions: clampedAttend,
+    attendedUnits,
+    skippedSessions,
+    skippedUnits,
+    projectedPresentUnits,
+    projectedConductedUnits,
+    projectedPercentage: (projectedPresentUnits * 100) / projectedConductedUnits,
+    displayProjectedPercentage: formatTruncatedPercentage(
+      projectedPresentUnits,
+      projectedConductedUnits,
+    ),
+    meetsTarget: 100 * projectedPresentUnits >= p * projectedConductedUnits,
+  }
+}

@@ -6,6 +6,7 @@ import {
   calculateSafeBunksBySessions,
   calculateSubjectStats,
   formatTruncatedPercentage,
+  simulateSemesterEnd,
   type AttendanceSessionLike,
 } from './calculator.ts'
 
@@ -176,5 +177,28 @@ describe('weight-aware upcoming session helpers', () => {
       isAchievable: false,
       unitsAvailable: 3,
     })
+  })
+
+  it('simulates semester-end scenarios accurately with mixed weights', () => {
+    // Currently 10 / 16 (62.5%) at 75%. Remaining sessions: [2, 1, 1, 2] (6 units total).
+    const attendAll = simulateSemesterEnd(10, 16, 75, [2, 1, 1, 2], 4)
+    assert.equal(attendAll.projectedPresentUnits, 16)
+    assert.equal(attendAll.projectedConductedUnits, 22)
+    assert.equal(attendAll.displayProjectedPercentage, '72.7%')
+    assert.equal(attendAll.meetsTarget, false)
+
+    // Already 15 / 16 at 75%, remaining: [2, 1, 1]. Attend 1 (2 units), skip 2 (2 units) -> 17 / 20 = 85.0%
+    const attendOne = simulateSemesterEnd(15, 16, 75, [2, 1, 1], 1)
+    assert.equal(attendOne.attendedSessions, 1)
+    assert.equal(attendOne.attendedUnits, 2)
+    assert.equal(attendOne.skippedSessions, 2)
+    assert.equal(attendOne.skippedUnits, 2)
+    assert.equal(attendOne.displayProjectedPercentage, '85.0%')
+    assert.equal(attendOne.meetsTarget, true)
+
+    // Zero conducted and zero remaining -> stays "—", never 0.0%.
+    const emptySim = simulateSemesterEnd(0, 0, 75, [], 0)
+    assert.equal(emptySim.projectedPercentage, null)
+    assert.equal(emptySim.displayProjectedPercentage, '—')
   })
 })

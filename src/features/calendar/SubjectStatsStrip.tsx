@@ -48,7 +48,9 @@ export function SubjectStatsStrip({ subjects, statsBySubjectId }: SubjectStatsSt
             const tooltip = !stats
               ? subject.name
               : stats.status === 'no-classes'
-                ? `${subject.name} — No conducted classes yet`
+                ? stats.cancelledSessions > 0
+                  ? `${subject.name} — No conducted classes yet (${stats.cancelledSessions} cancelled, excluded from math)`
+                  : `${subject.name} — No conducted classes yet`
                 : stats.status === 'on-track'
                   ? `${subject.name} — ${stats.presentUnits}/${stats.conductedUnits} units (Safe to miss ${stats.safeBunks})`
                   : stats.mustAttend === null
