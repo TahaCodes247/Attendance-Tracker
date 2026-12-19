@@ -160,15 +160,14 @@ function normalizeSlots(raw: unknown): NormalizedSlot[] {
 
 function buildGeminiEndpoint(model: string, apiKey: string): string {
   const trimmedKey = apiKey.trim()
-  const encodedKey = encodeURIComponent(trimmedKey)
 
   // Vertex AI Express API keys start with `AQ.` and require aiplatform.googleapis.com.
   if (trimmedKey.startsWith('AQ.')) {
-    return `https://aiplatform.googleapis.com/v1/publishers/google/models/${model}:generateContent?key=${encodedKey}`
+    return `https://aiplatform.googleapis.com/v1/publishers/google/models/${model}:generateContent`
   }
 
   // Standard Gemini Developer API keys (e.g. `AIza...`) use generativelanguage.googleapis.com.
-  return `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodedKey}`
+  return `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`
 }
 
 async function callGeminiWithFallback(
@@ -177,13 +176,17 @@ async function callGeminiWithFallback(
   mimeType: string,
 ): Promise<NormalizedSlot[]> {
   let lastError = 'Gemini API request failed.'
+  const trimmedKey = apiKey.trim()
 
   for (const model of [...new Set(GEMINI_MODELS)]) {
-    const url = buildGeminiEndpoint(model, apiKey)
+    const url = buildGeminiEndpoint(model, trimmedKey)
 
     const response = await fetch(url, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        'x-goog-api-key': trimmedKey,
+      },
       body: JSON.stringify({
         contents: [
           {
