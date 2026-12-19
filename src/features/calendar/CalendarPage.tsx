@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import {
   AlertCircle,
   BookOpen,
+  CalendarOff,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
@@ -40,6 +41,7 @@ import { MobileAgendaView } from '@/features/calendar/MobileAgendaView'
 import { ClassActionPopover } from '@/features/calendar/ClassActionPopover'
 import { CancelDayDialog } from '@/features/calendar/CancelDayDialog'
 import { ExtraClassModal } from '@/features/calendar/ExtraClassModal'
+import { NonTeachingDatesDialog } from '@/features/calendar/NonTeachingDatesDialog'
 import { RescheduleDialog } from '@/features/calendar/RescheduleDialog'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
@@ -63,6 +65,7 @@ export function CalendarPage() {
   const [selectedSessionId, setSelectedSessionId] = useState<string | null>(null)
   const [rescheduleTarget, setRescheduleTarget] = useState<CalendarSession | null>(null)
   const [cancelDayDate, setCancelDayDate] = useState<string | null>(null)
+  const [holidaysOpen, setHolidaysOpen] = useState(false)
   const [extraModalOpen, setExtraModalOpen] = useState(false)
   const [extraDefaultDate, setExtraDefaultDate] = useState<string | undefined>(undefined)
   const [exceptionBusy, setExceptionBusy] = useState(false)
@@ -327,6 +330,18 @@ export function CalendarPage() {
             })}
           </div>
 
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="h-8"
+            onClick={() => setHolidaysOpen(true)}
+          >
+            <CalendarOff className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">Holidays &amp; Exams</span>
+            <span className="sm:hidden">Holidays</span>
+          </Button>
+
           {activeSubjects.length > 0 && (
             <Button type="button" size="sm" className="h-8" onClick={() => openExtraClass()}>
               <Plus className="h-3.5 w-3.5" />
@@ -502,6 +517,16 @@ export function CalendarPage() {
         onClose={() => setRescheduleTarget(null)}
         onConfirm={handleConfirmReschedule}
       />
+
+      {/* Holidays & Exam Weeks Manager */}
+      {activeSemester && (
+        <NonTeachingDatesDialog
+          open={holidaysOpen}
+          activeSemester={activeSemester}
+          onClose={() => setHolidaysOpen(false)}
+          onChanged={() => refresh()}
+        />
+      )}
     </div>
   )
 }

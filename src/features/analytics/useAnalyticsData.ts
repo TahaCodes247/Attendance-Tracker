@@ -37,6 +37,7 @@ export function useAnalyticsData(activeSemester: Semester | null) {
   const { user } = useAuth()
   const [subjects, setSubjects] = useState<Subject[]>([])
   const [sessions, setSessions] = useState<ClassSession[]>([])
+  const [holidayDates, setHolidayDates] = useState<Set<string>>(new Set())
   const [auditLogs, setAuditLogs] = useState<AttendanceAuditLog[]>([])
   const [isLoading, setIsLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -47,6 +48,7 @@ export function useAnalyticsData(activeSemester: Semester | null) {
     if (!supabase || !user || !activeSemester || !semesterId) {
       setSubjects([])
       setSessions([])
+      setHolidayDates(new Set())
       setAuditLogs([])
       setError(null)
       setIsLoading(false)
@@ -59,7 +61,7 @@ export function useAnalyticsData(activeSemester: Semester | null) {
     // Ensure remaining scheduled sessions up to semester.end_date exist for accurate prediction.
     const syncRes = await ensureSessionsForSemester(activeSemester)
 
-    const [subjectsRes, sessionsRes, auditRes] = await Promise.all([
+    const [subjectsRes, sessionsRes, holidayRes, auditRes] = await Promise.all([
       supabase
         .from('subjects')
         .select('*')
@@ -75,6 +77,11 @@ export function useAnalyticsData(activeSemester: Semester | null) {
         .order('session_date', { ascending: true })
         .order('start_time', { ascending: true }),
       supabase
+        .from('day_cancellations')
+        .select('cancel_date')
+        .eq('user_id', user.id)
+        .eq('semester_id', semesterId),
+      supabase
         .from('attendance_audit_logs')
         .select('*')
         .eq('user_id', user.id)
@@ -86,6 +93,7 @@ export function useAnalyticsData(activeSemester: Semester | null) {
       syncRes.error ??
       subjectsRes.error?.message ??
       sessionsRes.error?.message ??
+      holidayRes.error?.message ??
       auditRes.error?.message ??
       null
 
@@ -93,8 +101,13 @@ export function useAnalyticsData(activeSemester: Semester | null) {
       setError(firstError)
     }
 
+    const cancelledDateSet = new Set<string>(
+      (holidayRes.data ?? []).map((row) => row.cancel_date),
+    )
+
     setSubjects(subjectsRes.data ?? [])
     setSessions(sessionsRes.data ?? [])
+    setHolidayDates(cancelledDateSet)
     setAuditLogs(auditRes.data ?? [])
     setIsLoading(false)
   }, [activeSemester, semesterId, user])
@@ -124,7 +137,12 @@ export function useAnalyticsData(activeSemester: Semester | null) {
         const stats = calculateSubjectStats(subjectSessions, targetPct)
 
         const upcomingWeights = subjectSessions
-          .filter((s) => s.status === 'pending' && s.session_date <= activeSemester.end_date)
+          .filter(
+            (s) =>
+              s.status === 'pending' &&
+              s.session_date <= activeSemester.end_date &&
+              !holidayDates.has(s.session_date),
+          )
           .map((s) => s.weight)
 
         const safeBunkAllowance = calculateSafeBunksBySessions(
@@ -153,7 +171,7 @@ export function useAnalyticsData(activeSemester: Semester | null) {
           usesWeightedSessions,
         }
       })
-  }, [activeSemester, sessions, subjects])
+  }, [activeSemester, holidayDates, sessions, subjects])
 
   const subjectById = useMemo(() => {
     const map = new Map<string, Subject>()

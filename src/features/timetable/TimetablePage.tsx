@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import {
   AlertCircle,
   BookOpen,
+  CalendarOff,
   CheckCircle2,
   Loader2,
   MapPin,
@@ -16,6 +17,7 @@ import { SemesterEmptyState } from '@/features/semesters/SemesterEmptyState'
 import { useSubjects } from '@/features/subjects/useSubjects'
 import { useTimetable } from '@/features/timetable/useTimetable'
 import { TimetableSlotDialog } from '@/features/timetable/TimetableSlotDialog'
+import { NonTeachingDatesDialog } from '@/features/calendar/NonTeachingDatesDialog'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { cn } from '@/lib/utils'
@@ -35,6 +37,7 @@ export function TimetablePage() {
     markedCountBySlot,
     isLoading: loadingSlots,
     error,
+    refreshTimetable,
     createSlot,
     updateSlot,
     removeSlot,
@@ -42,6 +45,7 @@ export function TimetablePage() {
   } = useTimetable(activeSemester)
 
   const [showSundayManual, setShowSundayManual] = useState(false)
+  const [holidaysOpen, setHolidaysOpen] = useState(false)
   const [dialogOpen, setDialogOpen] = useState(false)
   const [defaultDay, setDefaultDay] = useState(1)
   const [editingSlot, setEditingSlot] = useState<TimetableSlot | null>(null)
@@ -196,6 +200,15 @@ export function TimetablePage() {
             title={hasSundaySlot ? 'Sunday is shown because Sunday classes exist' : undefined}
           >
             {showSunday ? 'Showing Sun' : 'Show Sun'}
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => setHolidaysOpen(true)}
+          >
+            <CalendarOff className="h-3.5 w-3.5" />
+            Holidays &amp; Exams
           </Button>
           <Button
             type="button"
@@ -381,6 +394,13 @@ export function TimetablePage() {
         editingSlot={editingSlot}
         markedCount={editingSlot ? markedCountBySlot.get(editingSlot.id) ?? 0 : 0}
         onSubmit={handleSubmit}
+      />
+
+      <NonTeachingDatesDialog
+        open={holidaysOpen}
+        activeSemester={activeSemester}
+        onClose={() => setHolidaysOpen(false)}
+        onChanged={() => refreshTimetable()}
       />
     </div>
   )

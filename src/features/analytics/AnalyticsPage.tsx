@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import {
   AlertCircle,
   BookOpen,
+  CalendarOff,
   FlaskConical,
   History,
   Loader2,
@@ -13,6 +14,7 @@ import { SemesterEmptyState } from '@/features/semesters/SemesterEmptyState'
 import { useAnalyticsData } from '@/features/analytics/useAnalyticsData'
 import { SubjectAnalyticsCard } from '@/features/analytics/SubjectAnalyticsCard'
 import { HistoryTab } from '@/features/analytics/HistoryTab'
+import { NonTeachingDatesDialog } from '@/features/calendar/NonTeachingDatesDialog'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 
@@ -32,6 +34,7 @@ export function AnalyticsPage() {
   } = useAnalyticsData(activeSemester)
 
   const [activeTab, setActiveTab] = useState<AnalyticsTab>('theory')
+  const [holidaysOpen, setHolidaysOpen] = useState(false)
 
   const theoryItems = useMemo(
     () => analyticsItems.filter((item) => item.subject.subject_type === 'theory'),
@@ -82,16 +85,27 @@ export function AnalyticsPage() {
           </p>
         </div>
 
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          onClick={() => void refresh()}
-          disabled={isLoading}
-        >
-          <RefreshCw className={cn('h-3.5 w-3.5', isLoading && 'animate-spin')} />
-          Refresh
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => setHolidaysOpen(true)}
+          >
+            <CalendarOff className="h-3.5 w-3.5" />
+            Holidays &amp; Exams
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => void refresh()}
+            disabled={isLoading}
+          >
+            <RefreshCw className={cn('h-3.5 w-3.5', isLoading && 'animate-spin')} />
+            Refresh
+          </Button>
+        </div>
       </div>
 
       {/* Tabs: Theory | Practical | History */}
@@ -226,6 +240,13 @@ export function AnalyticsPage() {
           ))}
         </div>
       )}
+
+      <NonTeachingDatesDialog
+        open={holidaysOpen}
+        activeSemester={activeSemester}
+        onClose={() => setHolidaysOpen(false)}
+        onChanged={() => refresh()}
+      />
     </div>
   )
 }

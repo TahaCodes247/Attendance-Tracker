@@ -77,6 +77,8 @@ export function buildSessionCandidates(
       if (slot.day_of_week !== weekday) continue
       if (current < slot.effective_from) continue
       if (slot.effective_until !== null && current > slot.effective_until) continue
+      // Skip generating regular classes on non-teaching dates (holidays / exam weeks / breaks).
+      if (dayCancel) continue
 
       candidates.push({
         user_id: slot.user_id,
@@ -90,9 +92,9 @@ export function buildSessionCandidates(
         end_time: slot.end_time,
         room: slot.room,
         weight: slot.weight,
-        status: dayCancel ? 'cancelled' : 'pending',
-        cancelled_reason: dayCancel ? dayCancel.reason : null,
-        day_cancellation_id: dayCancel ? dayCancel.id : null,
+        status: 'pending',
+        cancelled_reason: null,
+        day_cancellation_id: null,
       })
     }
   }

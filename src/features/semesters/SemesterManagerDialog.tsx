@@ -326,7 +326,7 @@ export function SemesterManagerDialog() {
             </div>
 
             <div className="space-y-1.5">
-              <Label htmlFor="semester-end">End date</Label>
+              <Label htmlFor="semester-end">Last Teaching Day</Label>
               <Input
                 id="semester-end"
                 type="date"
@@ -337,6 +337,10 @@ export function SemesterManagerDialog() {
               />
             </div>
           </div>
+          <p className="-mt-2 text-[11px] leading-relaxed text-muted-foreground">
+            Set this to the last day of regular classes before end-semester exams begin so exam
+            weeks aren&apos;t counted as missed classes.
+          </p>
 
           <div className="space-y-1.5">
             <Label htmlFor="semester-min-pct">Minimum attendance target (%)</Label>
