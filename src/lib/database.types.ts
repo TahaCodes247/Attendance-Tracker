@@ -390,6 +390,53 @@ export interface Database {
           },
         ]
       }
+      timetable_imports: {
+        Row: {
+          id: string
+          user_id: string
+          semester_id: string
+          file_path: string
+          file_type: string
+          status: ImportStatusEnum
+          raw_ai_json: Json | null
+          error_message: string | null
+          created_at: string
+          updated_at: string
+        }
+        Insert: {
+          id?: string
+          user_id: string
+          semester_id: string
+          file_path: string
+          file_type: string
+          status?: ImportStatusEnum
+          raw_ai_json?: Json | null
+          error_message?: string | null
+          created_at?: string
+          updated_at?: string
+        }
+        Update: {
+          id?: string
+          user_id?: string
+          semester_id?: string
+          file_path?: string
+          file_type?: string
+          status?: ImportStatusEnum
+          raw_ai_json?: Json | null
+          error_message?: string | null
+          created_at?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: 'timetable_imports_semester_id_fkey'
+            columns: ['semester_id']
+            isOneToOne: false
+            referencedRelation: 'semesters'
+            referencedColumns: ['id']
+          },
+        ]
+      }
     }
     Views: {
       [_ in never]: never

@@ -5,6 +5,7 @@ import {
   BookOpen,
   CalendarOff,
   CheckCircle2,
+  FileUp,
   Loader2,
   MapPin,
   Pencil,
@@ -17,6 +18,7 @@ import { SemesterEmptyState } from '@/features/semesters/SemesterEmptyState'
 import { useSubjects } from '@/features/subjects/useSubjects'
 import { useTimetable } from '@/features/timetable/useTimetable'
 import { TimetableSlotDialog } from '@/features/timetable/TimetableSlotDialog'
+import { TimetableImportModal } from '@/features/timetable-import/TimetableImportModal'
 import { NonTeachingDatesDialog } from '@/features/calendar/NonTeachingDatesDialog'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
@@ -31,7 +33,9 @@ import {
 
 export function TimetablePage() {
   const { activeSemester, isLoading: loadingSemesters } = useSemesters()
-  const { subjects, isLoading: loadingSubjects } = useSubjects(activeSemester?.id ?? null)
+  const { subjects, isLoading: loadingSubjects, refreshSubjects } = useSubjects(
+    activeSemester?.id ?? null,
+  )
   const {
     slots,
     markedCountBySlot,
@@ -46,6 +50,7 @@ export function TimetablePage() {
 
   const [showSundayManual, setShowSundayManual] = useState(false)
   const [holidaysOpen, setHolidaysOpen] = useState(false)
+  const [importOpen, setImportOpen] = useState(false)
   const [dialogOpen, setDialogOpen] = useState(false)
   const [defaultDay, setDefaultDay] = useState(1)
   const [editingSlot, setEditingSlot] = useState<TimetableSlot | null>(null)
@@ -103,19 +108,39 @@ export function TimetablePage() {
 
   if (!loadingSubjects && activeSubjects.length === 0) {
     return (
-      <div className="flex min-h-[280px] flex-col items-center justify-center rounded-lg border border-dashed border-border bg-background px-6 py-12 text-center">
-        <div className="mb-3 flex h-10 w-10 items-center justify-center rounded-lg border border-border bg-muted/40">
-          <BookOpen className="h-5 w-5 text-muted-foreground" strokeWidth={1.75} />
+      <>
+        <div className="flex min-h-[280px] flex-col items-center justify-center rounded-lg border border-dashed border-border bg-background px-6 py-12 text-center">
+          <div className="mb-3 flex h-10 w-10 items-center justify-center rounded-lg border border-border bg-muted/40">
+            <BookOpen className="h-5 w-5 text-muted-foreground" strokeWidth={1.75} />
+          </div>
+          <h2 className="text-sm font-medium text-foreground">Set up your subjects or import a timetable</h2>
+          <p className="mt-1 max-w-md text-xs leading-relaxed text-muted-foreground">
+            Create subjects manually in <strong>{activeSemester.name}</strong>, or upload a PDF/image
+            of your timetable to review and auto-create them together.
+          </p>
+          <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+            <Button type="button" size="sm" onClick={() => setImportOpen(true)}>
+              <FileUp />
+              Import from PDF / Image
+            </Button>
+            <Button asChild variant="outline" size="sm">
+              <Link to="/subjects">Go to Subjects</Link>
+            </Button>
+          </div>
         </div>
-        <h2 className="text-sm font-medium text-foreground">Add subjects first</h2>
-        <p className="mt-1 max-w-md text-xs leading-relaxed text-muted-foreground">
-          Create at least one Theory or Practical subject in <strong>{activeSemester.name}</strong>{' '}
-          before adding recurring classes to your timetable.
-        </p>
-        <Button asChild size="sm" className="mt-4">
-          <Link to="/subjects">Go to Subjects</Link>
-        </Button>
-      </div>
+
+        <TimetableImportModal
+          open={importOpen}
+          activeSemester={activeSemester}
+          existingSubjects={subjects}
+          existingSlots={slots}
+          onClose={() => setImportOpen(false)}
+          onApplied={async (message) => {
+            await Promise.all([refreshSubjects(), refreshTimetable()])
+            setFeedback({ kind: 'success', text: message })
+          }}
+        />
+      </>
     )
   }
 
@@ -200,6 +225,15 @@ export function TimetablePage() {
             title={hasSundaySlot ? 'Sunday is shown because Sunday classes exist' : undefined}
           >
             {showSunday ? 'Showing Sun' : 'Show Sun'}
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => setImportOpen(true)}
+          >
+            <FileUp className="h-3.5 w-3.5" />
+            Import from PDF / Image
           </Button>
           <Button
             type="button"
@@ -401,6 +435,18 @@ export function TimetablePage() {
         activeSemester={activeSemester}
         onClose={() => setHolidaysOpen(false)}
         onChanged={() => refreshTimetable()}
+      />
+
+      <TimetableImportModal
+        open={importOpen}
+        activeSemester={activeSemester}
+        existingSubjects={subjects}
+        existingSlots={slots}
+        onClose={() => setImportOpen(false)}
+        onApplied={async (message) => {
+          await Promise.all([refreshSubjects(), refreshTimetable()])
+          setFeedback({ kind: 'success', text: message })
+        }}
       />
     </div>
   )

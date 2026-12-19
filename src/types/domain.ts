@@ -17,6 +17,25 @@ export type DayCancellation = Database['public']['Tables']['day_cancellations'][
 export type ClassSession = Database['public']['Tables']['class_sessions']['Row']
 export type AttendanceAuditLog = Database['public']['Tables']['attendance_audit_logs']['Row']
 
+export type TimetableImport = Database['public']['Tables']['timetable_imports']['Row']
+
+export interface ExtractedTimetableSlot {
+  day_of_week: number
+  start_time: string
+  end_time: string
+  subject_name: string
+  short_code: string
+  subject_type: SubjectType
+  room: string | null
+  weight: number
+}
+
+export interface ReviewedTimetableSlot extends ExtractedTimetableSlot {
+  localId: string
+  /** Existing `subject.id` when mapped, or `'__new__'` to auto-create. */
+  mappedSubjectId: string
+}
+
 export interface SemesterInput {
   name: string
   start_date: string
