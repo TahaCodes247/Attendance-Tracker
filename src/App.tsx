@@ -5,6 +5,7 @@ import { ProtectedRoute } from '@/features/auth/ProtectedRoute'
 import { SemesterProvider } from '@/features/semesters/SemesterContext'
 import { PendingCountProvider } from '@/features/calendar/PendingCountContext'
 import { CalendarPage } from '@/features/calendar/CalendarPage'
+import { PendingPage } from '@/features/pending/PendingPage'
 import { SubjectsPage } from '@/features/subjects/SubjectsPage'
 import { TimetablePage } from '@/features/timetable/TimetablePage'
 import { AppShell } from '@/components/layout/AppShell'
@@ -14,7 +15,11 @@ import { ShellPlaceholderPage } from '@/pages/ShellPlaceholderPage'
 import { isSupabaseConfigured } from '@/lib/supabase'
 
 const futurePhaseRoutes = NAV_ITEMS.filter(
-  (item) => item.to !== '/' && item.to !== '/subjects' && item.to !== '/timetable',
+  (item) =>
+    item.to !== '/' &&
+    item.to !== '/pending' &&
+    item.to !== '/subjects' &&
+    item.to !== '/timetable',
 )
 
 const previewPlaceholderRoutes = NAV_ITEMS.filter((item) => item.to !== '/')
@@ -51,6 +56,7 @@ export default function App() {
                 }
               >
                 <Route index element={<CalendarPage />} />
+                <Route path="pending" element={<PendingPage />} />
                 <Route path="subjects" element={<SubjectsPage />} />
                 <Route path="timetable" element={<TimetablePage />} />
                 {futurePhaseRoutes.map((item) => (

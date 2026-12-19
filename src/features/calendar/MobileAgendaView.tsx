@@ -1,5 +1,5 @@
 import { useMemo } from 'react'
-import { CalendarDays, Check, Loader2, X } from 'lucide-react'
+import { CalendarDays, CalendarOff, Check, Loader2, RotateCcw, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { formatDateShort, formatTime12h, getTodayIsoDate, parseIsoDate } from '@/lib/dates'
 import { Badge } from '@/components/ui/badge'
@@ -18,6 +18,8 @@ interface MobileAgendaViewProps {
   savingSessionId: string | null
   onSelectSession: (session: CalendarSession) => void
   onQuickMark: (session: CalendarSession, nextStatus: 'present' | 'absent') => void
+  onRequestCancelDay: (isoDate: string) => void
+  onRestoreDay: (dayCancellation: DayCancellation) => void
 }
 
 export function MobileAgendaView({
@@ -30,6 +32,8 @@ export function MobileAgendaView({
   savingSessionId,
   onSelectSession,
   onQuickMark,
+  onRequestCancelDay,
+  onRestoreDay,
 }: MobileAgendaViewProps) {
   const todayIso = getTodayIsoDate()
 
@@ -115,17 +119,43 @@ export function MobileAgendaView({
       </div>
 
       {/* Selected Day Heading */}
-      <div className="flex items-center justify-between px-0.5">
-        <div className="flex items-center gap-2">
-          <h2 className="text-sm font-semibold text-foreground">
-            {parseIsoDate(selectedDate).toLocaleDateString(undefined, { weekday: 'long' })}
-          </h2>
-          <span className="text-xs text-muted-foreground">{formatDateShort(selectedDate)}</span>
+      <div className="space-y-2 px-0.5">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <h2 className="text-sm font-semibold text-foreground">
+              {parseIsoDate(selectedDate).toLocaleDateString(undefined, { weekday: 'long' })}
+            </h2>
+            <span className="text-xs text-muted-foreground">{formatDateShort(selectedDate)}</span>
+          </div>
+
+          {!dayCancel && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="h-7 gap-1 px-2 text-[11px] text-muted-foreground"
+              onClick={() => onRequestCancelDay(selectedDate)}
+            >
+              <CalendarOff className="h-3.5 w-3.5" />
+              Cancel day
+            </Button>
+          )}
         </div>
+
         {dayCancel && (
-          <Badge variant="warning" className="max-w-[160px] truncate">
-            {dayCancel.reason}
-          </Badge>
+          <div className="flex items-center justify-between gap-2 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+            <span className="truncate font-medium">Holiday / Cancelled: {dayCancel.reason}</span>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="h-7 shrink-0 gap-1 px-2 text-[11px] text-amber-900 hover:bg-amber-200/60"
+              onClick={() => onRestoreDay(dayCancel)}
+            >
+              <RotateCcw className="h-3 w-3" />
+              Restore
+            </Button>
+          </div>
         )}
       </div>
 
@@ -232,6 +262,12 @@ export function MobileAgendaView({
                         )}
                       </div>
                     </div>
+
+                    {isInactive && session.cancelled_reason && (
+                      <p className="text-[11px] italic text-muted-foreground">
+                        {session.cancelled_reason}
+                      </p>
+                    )}
 
                     {session.weight > 1 && (
                       <div className="flex items-center gap-2 text-[11px] text-muted-foreground">

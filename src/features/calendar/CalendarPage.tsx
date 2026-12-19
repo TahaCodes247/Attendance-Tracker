@@ -3,12 +3,15 @@ import { Link } from 'react-router-dom'
 import {
   AlertCircle,
   BookOpen,
+  CheckCircle2,
   ChevronLeft,
   ChevronRight,
   Loader2,
+  Plus,
   RefreshCw,
   Table2,
 } from 'lucide-react'
+import { useAuth } from '@/features/auth/AuthContext'
 import { useSemesters } from '@/features/semesters/SemesterContext'
 import { SemesterEmptyState } from '@/features/semesters/SemesterEmptyState'
 import { useCalendarData } from '@/features/calendar/useCalendarData'
@@ -19,14 +22,28 @@ import {
   type CalendarSession,
   type WeekendViewMode,
 } from '@/features/calendar/calendarUtils'
+import {
+  cancelEntireDay,
+  cancelSingleSession,
+  createExtraClass,
+  rescheduleSession,
+  restoreEntireDay,
+  restoreSingleSession,
+  type ExtraClassInput,
+  type RescheduleTargetInput,
+} from '@/features/calendar/sessionMutations'
 import { getWeekDateRange } from '@/lib/attendance/sessionGenerator'
 import { addDaysIso, getTodayIsoDate } from '@/lib/dates'
 import { SubjectStatsStrip } from '@/features/calendar/SubjectStatsStrip'
 import { DesktopWeekGrid } from '@/features/calendar/DesktopWeekGrid'
 import { MobileAgendaView } from '@/features/calendar/MobileAgendaView'
 import { ClassActionPopover } from '@/features/calendar/ClassActionPopover'
+import { CancelDayDialog } from '@/features/calendar/CancelDayDialog'
+import { ExtraClassModal } from '@/features/calendar/ExtraClassModal'
+import { RescheduleDialog } from '@/features/calendar/RescheduleDialog'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
+import type { DayCancellation } from '@/types/domain'
 
 const WEEKEND_OPTIONS: ReadonlyArray<{ value: WeekendViewMode; label: string }> = [
   { value: 'mon-fri', label: 'Mon–Fri' },
@@ -35,13 +52,21 @@ const WEEKEND_OPTIONS: ReadonlyArray<{ value: WeekendViewMode; label: string }> 
 ]
 
 export function CalendarPage() {
+  const { user } = useAuth()
   const { activeSemester, isLoading: loadingSemesters } = useSemesters()
 
   const todayIso = getTodayIsoDate()
   const [weekStartIso, setWeekStartIso] = useState<string>(() => getWeekDateRange(todayIso).start)
   const [mobileSelectedDate, setMobileSelectedDate] = useState<string>(todayIso)
   const [weekendMode, setWeekendMode] = useState<WeekendViewMode>('mon-fri')
+
   const [selectedSessionId, setSelectedSessionId] = useState<string | null>(null)
+  const [rescheduleTarget, setRescheduleTarget] = useState<CalendarSession | null>(null)
+  const [cancelDayDate, setCancelDayDate] = useState<string | null>(null)
+  const [extraModalOpen, setExtraModalOpen] = useState(false)
+  const [extraDefaultDate, setExtraDefaultDate] = useState<string | undefined>(undefined)
+  const [exceptionBusy, setExceptionBusy] = useState(false)
+  const [feedback, setFeedback] = useState<{ kind: 'success' | 'error'; text: string } | null>(null)
 
   const {
     weekEndIso,
@@ -70,39 +95,147 @@ export function CalendarPage() {
     return weekSessions.some((s) => s.session_date === sat || s.session_date === sun)
   }, [allWeekDates, weekSessions])
 
+  const activeSubjects = useMemo(
+    () => subjects.filter((s) => !s.is_archived),
+    [subjects],
+  )
+
   // Always read the live session from `weekSessions` so optimistic updates reflect immediately.
   const selectedSession = useMemo(
     () => weekSessions.find((s) => s.id === selectedSessionId) ?? null,
     [selectedSessionId, weekSessions],
   )
 
+  const cancelDayCounts = useMemo(() => {
+    if (!cancelDayDate) return { pending: 0, marked: 0 }
+    let pending = 0
+    let marked = 0
+    for (const s of weekSessions) {
+      if (s.session_date !== cancelDayDate) continue
+      if (s.status === 'pending') pending += 1
+      else if (s.status === 'present' || s.status === 'absent') marked += 1
+    }
+    return { pending, marked }
+  }, [cancelDayDate, weekSessions])
+
   function goToPrevWeek() {
     const prevStart = addDaysIso(weekStartIso, -7)
     setWeekStartIso(prevStart)
     setMobileSelectedDate(prevStart)
+    setFeedback(null)
   }
 
   function goToNextWeek() {
     const nextStart = addDaysIso(weekStartIso, 7)
     setWeekStartIso(nextStart)
     setMobileSelectedDate(nextStart)
+    setFeedback(null)
   }
 
   function goToToday() {
     const todayRange = getWeekDateRange(todayIso)
     setWeekStartIso(todayRange.start)
     setMobileSelectedDate(todayIso)
-  }
-
-  function handleMobileDateSelect(isoDate: string) {
-    setMobileSelectedDate(isoDate)
+    setFeedback(null)
   }
 
   async function handleMark(
     session: CalendarSession,
     nextStatus: 'present' | 'absent' | 'pending',
   ) {
+    setFeedback(null)
     await markSessionStatus(session, nextStatus)
+  }
+
+  async function handleCancelSession(session: CalendarSession, reason: string) {
+    if (!user) return
+    setExceptionBusy(true)
+    setFeedback(null)
+    const result = await cancelSingleSession(user.id, session.id, reason)
+    setExceptionBusy(false)
+
+    if (result.error) {
+      setFeedback({ kind: 'error', text: result.error })
+      return
+    }
+
+    await refresh()
+    if (result.message) setFeedback({ kind: 'success', text: result.message })
+  }
+
+  async function handleRestoreSession(session: CalendarSession) {
+    if (!user) return
+    setExceptionBusy(true)
+    setFeedback(null)
+    const result = await restoreSingleSession(user.id, session.id)
+    setExceptionBusy(false)
+
+    if (result.error) {
+      setFeedback({ kind: 'error', text: result.error })
+      return
+    }
+
+    await refresh()
+    if (result.message) setFeedback({ kind: 'success', text: result.message })
+  }
+
+  async function handleConfirmCancelDay(
+    dateIso: string,
+    reason: string,
+    includeMarked: boolean,
+  ) {
+    if (!user || !activeSemester) return { error: 'No active semester.' }
+    setFeedback(null)
+    const result = await cancelEntireDay(user.id, activeSemester, dateIso, reason, includeMarked)
+    if (result.error) return { error: result.error }
+
+    await refresh()
+    if (result.message) setFeedback({ kind: 'success', text: result.message })
+    return { error: null }
+  }
+
+  async function handleRestoreDay(dayCancel: DayCancellation) {
+    if (!user) return
+    setFeedback(null)
+    const result = await restoreEntireDay(user.id, dayCancel.id, dayCancel.cancel_date)
+    if (result.error) {
+      setFeedback({ kind: 'error', text: result.error })
+      return
+    }
+
+    await refresh()
+    if (result.message) setFeedback({ kind: 'success', text: result.message })
+  }
+
+  async function handleConfirmReschedule(
+    session: CalendarSession,
+    target: RescheduleTargetInput,
+  ) {
+    if (!user) return { error: 'Not signed in.' }
+    setFeedback(null)
+    const result = await rescheduleSession(user.id, session, target)
+    if (result.error) return { error: result.error }
+
+    setSelectedSessionId(null)
+    await refresh()
+    if (result.message) setFeedback({ kind: 'success', text: result.message })
+    return { error: null }
+  }
+
+  async function handleCreateExtraClass(input: ExtraClassInput) {
+    if (!user || !activeSemester) return { error: 'No active semester.' }
+    setFeedback(null)
+    const result = await createExtraClass(user.id, activeSemester.id, input)
+    if (result.error) return { error: result.error }
+
+    await refresh()
+    if (result.message) setFeedback({ kind: 'success', text: result.message })
+    return { error: null }
+  }
+
+  function openExtraClass(dateIso?: string) {
+    setExtraDefaultDate(dateIso ?? mobileSelectedDate)
+    setExtraModalOpen(true)
   }
 
   if (loadingSemesters) {
@@ -117,8 +250,6 @@ export function CalendarPage() {
   if (!activeSemester) {
     return <SemesterEmptyState />
   }
-
-  const activeSubjects = subjects.filter((s) => !s.is_archived)
 
   return (
     <div className="space-y-4">
@@ -169,12 +300,12 @@ export function CalendarPage() {
           )}
         </div>
 
-        {/* Right Controls: Weekend toggle (desktop) + Refresh */}
-        <div className="flex items-center gap-2">
+        {/* Right Controls */}
+        <div className="flex flex-wrap items-center gap-2">
           <div
             role="group"
             aria-label="Desktop week range"
-            className="hidden items-center rounded-md border border-border bg-muted/40 p-0.5 md:inline-flex"
+            className="hidden items-center rounded-md border border-border bg-muted/40 p-0.5 lg:inline-flex"
           >
             {WEEKEND_OPTIONS.map((option) => {
               const active = weekendMode === option.value
@@ -196,6 +327,13 @@ export function CalendarPage() {
             })}
           </div>
 
+          {activeSubjects.length > 0 && (
+            <Button type="button" size="sm" className="h-8" onClick={() => openExtraClass()}>
+              <Plus className="h-3.5 w-3.5" />
+              Extra class
+            </Button>
+          )}
+
           <Button
             type="button"
             variant="outline"
@@ -210,11 +348,41 @@ export function CalendarPage() {
         </div>
       </div>
 
-      {/* Subtle auto-expansion note if weekend classes caused Mon–Fri to expand */}
+      {/* Subtle auto-expansion note */}
       {weekendMode === 'mon-fri' && hasWeekendClasses && (
         <p className="hidden text-[11px] text-muted-foreground md:block">
           Weekend columns are shown automatically because classes are scheduled this weekend.
         </p>
+      )}
+
+      {/* Feedback Banner */}
+      {feedback && (
+        <div
+          role={feedback.kind === 'error' ? 'alert' : 'status'}
+          className={cn(
+            'flex items-start justify-between gap-2 rounded-md border px-3 py-2 text-xs',
+            feedback.kind === 'error'
+              ? 'border-red-200 bg-red-50 text-red-700'
+              : 'border-emerald-200 bg-emerald-50 text-emerald-800',
+          )}
+        >
+          <div className="flex items-start gap-2">
+            {feedback.kind === 'error' ? (
+              <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+            ) : (
+              <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+            )}
+            <span>{feedback.text}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setFeedback(null)}
+            className="shrink-0 text-current opacity-60 hover:opacity-100 cursor-pointer"
+            aria-label="Dismiss message"
+          >
+            ✕
+          </button>
+        </div>
       )}
 
       {/* Error Notice */}
@@ -267,29 +435,72 @@ export function CalendarPage() {
             sessions={weekSessions}
             dayCancellationByDate={dayCancellationByDate}
             onSelectSession={(session) => setSelectedSessionId(session.id)}
+            onRequestCancelDay={(isoDate) => setCancelDayDate(isoDate)}
+            onRestoreDay={(dayCancel) => void handleRestoreDay(dayCancel)}
+            onRequestExtraClass={(isoDate) => openExtraClass(isoDate)}
           />
 
           <MobileAgendaView
             allWeekDates={allWeekDates}
             selectedDate={mobileSelectedDate}
-            onSelectDate={handleMobileDateSelect}
+            onSelectDate={setMobileSelectedDate}
             sessions={weekSessions}
             dayCancellationByDate={dayCancellationByDate}
             statsBySubjectId={statsBySubjectId}
             savingSessionId={savingSessionId}
             onSelectSession={(session) => setSelectedSessionId(session.id)}
             onQuickMark={(session, nextStatus) => void handleMark(session, nextStatus)}
+            onRequestCancelDay={(isoDate) => setCancelDayDate(isoDate)}
+            onRestoreDay={(dayCancel) => void handleRestoreDay(dayCancel)}
           />
         </>
       )}
 
-      {/* One-Tap Action Popover (Desktop centered card / Mobile bottom sheet) */}
+      {/* One-Tap Action Popover / Bottom Sheet */}
       <ClassActionPopover
         session={selectedSession}
         stats={selectedSession ? statsBySubjectId.get(selectedSession.subject_id) : undefined}
-        isSaving={selectedSession ? savingSessionId === selectedSession.id : false}
+        isSaving={
+          exceptionBusy || (selectedSession ? savingSessionId === selectedSession.id : false)
+        }
         onClose={() => setSelectedSessionId(null)}
         onMark={(session, nextStatus) => void handleMark(session, nextStatus)}
+        onCancelSession={handleCancelSession}
+        onRestoreSession={handleRestoreSession}
+        onRequestReschedule={(session) => {
+          setSelectedSessionId(null)
+          setRescheduleTarget(session)
+        }}
+      />
+
+      {/* Full-Day Cancel / Holiday Dialog */}
+      <CancelDayDialog
+        open={Boolean(cancelDayDate)}
+        dateIso={cancelDayDate}
+        pendingCount={cancelDayCounts.pending}
+        markedCount={cancelDayCounts.marked}
+        onClose={() => setCancelDayDate(null)}
+        onConfirm={handleConfirmCancelDay}
+      />
+
+      {/* Extra Class Modal */}
+      {activeSemester && activeSubjects.length > 0 && (
+        <ExtraClassModal
+          open={extraModalOpen}
+          activeSemester={activeSemester}
+          subjects={activeSubjects}
+          defaultDate={extraDefaultDate}
+          dayCancellationByDate={dayCancellationByDate}
+          onClose={() => setExtraModalOpen(false)}
+          onSubmit={handleCreateExtraClass}
+        />
+      )}
+
+      {/* Reschedule Dialog */}
+      <RescheduleDialog
+        session={rescheduleTarget}
+        onClose={() => setRescheduleTarget(null)}
+        onConfirm={handleConfirmReschedule}
       />
     </div>
   )

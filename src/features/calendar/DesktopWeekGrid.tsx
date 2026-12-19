@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Check, X } from 'lucide-react'
+import { CalendarOff, Check, Plus, RotateCcw, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { formatTime12h, getTodayIsoDate, parseIsoDate } from '@/lib/dates'
 import {
@@ -16,6 +16,9 @@ interface DesktopWeekGridProps {
   sessions: CalendarSession[]
   dayCancellationByDate: Map<string, DayCancellation>
   onSelectSession: (session: CalendarSession) => void
+  onRequestCancelDay: (isoDate: string) => void
+  onRestoreDay: (dayCancellation: DayCancellation) => void
+  onRequestExtraClass: (isoDate: string) => void
 }
 
 function formatHourLabel(hour24: number): string {
@@ -29,6 +32,9 @@ export function DesktopWeekGrid({
   sessions,
   dayCancellationByDate,
   onSelectSession,
+  onRequestCancelDay,
+  onRestoreDay,
+  onRequestExtraClass,
 }: DesktopWeekGridProps) {
   const todayIso = getTodayIsoDate()
   const [nowMinutes, setNowMinutes] = useState<number>(() => {
@@ -87,30 +93,70 @@ export function DesktopWeekGrid({
             const dayCancel = dayCancellationByDate.get(isoDate)
 
             return (
-              <div key={isoDate} className="flex flex-col items-center justify-center gap-1 px-2 py-2.5">
-                <span
-                  className={cn(
-                    'text-[11px] font-medium tracking-wide',
-                    isToday ? 'text-primary' : 'text-muted-foreground',
-                  )}
-                >
-                  {weekdayShort}
-                </span>
-                <span
-                  className={cn(
-                    'flex h-7 w-7 items-center justify-center rounded-full text-sm font-semibold tabular-nums',
-                    isToday ? 'bg-primary text-primary-foreground' : 'text-foreground',
-                  )}
-                >
-                  {dayNum}
-                </span>
-                {dayCancel && (
-                  <span
-                    title={dayCancel.reason}
-                    className="max-w-full truncate rounded border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[10px] font-medium text-amber-800"
+              <div
+                key={isoDate}
+                className="group/day flex flex-col items-center justify-between gap-1 px-2 py-2"
+              >
+                <div className="flex w-full items-start justify-between gap-1">
+                  <button
+                    type="button"
+                    onClick={() => onRequestExtraClass(isoDate)}
+                    title="Add extra class on this day"
+                    aria-label={`Add extra class on ${isoDate}`}
+                    className="rounded p-1 text-muted-foreground opacity-0 transition-opacity hover:bg-accent hover:text-foreground group-hover/day:opacity-100 focus-visible:opacity-100 cursor-pointer"
                   >
-                    {dayCancel.reason}
-                  </span>
+                    <Plus className="h-3.5 w-3.5" />
+                  </button>
+
+                  <div className="flex flex-col items-center gap-0.5">
+                    <span
+                      className={cn(
+                        'text-[11px] font-medium tracking-wide',
+                        isToday ? 'text-primary' : 'text-muted-foreground',
+                      )}
+                    >
+                      {weekdayShort}
+                    </span>
+                    <span
+                      className={cn(
+                        'flex h-7 w-7 items-center justify-center rounded-full text-sm font-semibold tabular-nums',
+                        isToday ? 'bg-primary text-primary-foreground' : 'text-foreground',
+                      )}
+                    >
+                      {dayNum}
+                    </span>
+                  </div>
+
+                  {!dayCancel ? (
+                    <button
+                      type="button"
+                      onClick={() => onRequestCancelDay(isoDate)}
+                      title="Cancel entire day / mark holiday"
+                      aria-label={`Cancel day ${isoDate}`}
+                      className="rounded p-1 text-muted-foreground opacity-0 transition-opacity hover:bg-accent hover:text-foreground group-hover/day:opacity-100 focus-visible:opacity-100 cursor-pointer"
+                    >
+                      <CalendarOff className="h-3.5 w-3.5" />
+                    </button>
+                  ) : (
+                    <span className="w-[22px]" aria-hidden="true" />
+                  )}
+                </div>
+
+                {dayCancel && (
+                  <div className="mt-0.5 flex w-full items-center justify-between gap-1 rounded border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[10px] text-amber-900">
+                    <span title={dayCancel.reason} className="truncate font-medium">
+                      {dayCancel.reason}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => onRestoreDay(dayCancel)}
+                      title="Restore cancelled day"
+                      aria-label={`Restore ${isoDate}`}
+                      className="shrink-0 rounded p-0.5 text-amber-800 hover:bg-amber-200/60 cursor-pointer"
+                    >
+                      <RotateCcw className="h-2.5 w-2.5" />
+                    </button>
+                  </div>
                 )}
               </div>
             )
@@ -264,8 +310,13 @@ export function DesktopWeekGrid({
                         )}
 
                         {isInactive && (
-                          <p className="truncate text-[10px] italic leading-tight text-muted-foreground">
-                            {session.status === 'cancelled' ? 'Cancelled' : 'Moved'}
+                          <p
+                            title={session.cancelled_reason ?? undefined}
+                            className="truncate text-[10px] italic leading-tight text-muted-foreground"
+                          >
+                            {session.status === 'rescheduled'
+                              ? session.cancelled_reason || 'Moved'
+                              : session.cancelled_reason || 'Cancelled'}
                           </p>
                         )}
                       </div>
