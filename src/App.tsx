@@ -3,6 +3,8 @@ import { AuthProvider } from '@/features/auth/AuthContext'
 import { AuthPage } from '@/features/auth/AuthPage'
 import { ProtectedRoute } from '@/features/auth/ProtectedRoute'
 import { SemesterProvider } from '@/features/semesters/SemesterContext'
+import { PendingCountProvider } from '@/features/calendar/PendingCountContext'
+import { CalendarPage } from '@/features/calendar/CalendarPage'
 import { SubjectsPage } from '@/features/subjects/SubjectsPage'
 import { TimetablePage } from '@/features/timetable/TimetablePage'
 import { AppShell } from '@/components/layout/AppShell'
@@ -21,15 +23,37 @@ export default function App() {
   return (
     <AuthProvider>
       <SemesterProvider>
-        <BrowserRouter>
-          <Routes>
-            <Route path="/login" element={<AuthPage />} />
+        <PendingCountProvider>
+          <BrowserRouter>
+            <Routes>
+              <Route path="/login" element={<AuthPage />} />
 
-            {/* Layout preview route is available only before Supabase credentials are configured. */}
-            {!isSupabaseConfigured && (
-              <Route path="/preview" element={<AppShell isPreview />}>
-                <Route index element={<OverviewPage />} />
-                {previewPlaceholderRoutes.map((item) => (
+              {/* Layout preview route is available only before Supabase credentials are configured. */}
+              {!isSupabaseConfigured && (
+                <Route path="/preview" element={<AppShell isPreview />}>
+                  <Route index element={<OverviewPage />} />
+                  {previewPlaceholderRoutes.map((item) => (
+                    <Route
+                      key={item.to}
+                      path={item.to.slice(1)}
+                      element={<ShellPlaceholderPage item={item} />}
+                    />
+                  ))}
+                </Route>
+              )}
+
+              <Route
+                path="/"
+                element={
+                  <ProtectedRoute>
+                    <AppShell />
+                  </ProtectedRoute>
+                }
+              >
+                <Route index element={<CalendarPage />} />
+                <Route path="subjects" element={<SubjectsPage />} />
+                <Route path="timetable" element={<TimetablePage />} />
+                {futurePhaseRoutes.map((item) => (
                   <Route
                     key={item.to}
                     path={item.to.slice(1)}
@@ -37,31 +61,11 @@ export default function App() {
                   />
                 ))}
               </Route>
-            )}
 
-            <Route
-              path="/"
-              element={
-                <ProtectedRoute>
-                  <AppShell />
-                </ProtectedRoute>
-              }
-            >
-              <Route index element={<OverviewPage />} />
-              <Route path="subjects" element={<SubjectsPage />} />
-              <Route path="timetable" element={<TimetablePage />} />
-              {futurePhaseRoutes.map((item) => (
-                <Route
-                  key={item.to}
-                  path={item.to.slice(1)}
-                  element={<ShellPlaceholderPage item={item} />}
-                />
-              ))}
-            </Route>
-
-            <Route path="*" element={<Navigate to="/" replace />} />
-          </Routes>
-        </BrowserRouter>
+              <Route path="*" element={<Navigate to="/" replace />} />
+            </Routes>
+          </BrowserRouter>
+        </PendingCountProvider>
       </SemesterProvider>
     </AuthProvider>
   )

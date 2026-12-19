@@ -3,6 +3,7 @@ import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { CalendarDays, Clock, LogOut, User as UserIcon } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { useAuth } from '@/features/auth/AuthContext'
+import { usePendingCount } from '@/features/calendar/PendingCountContext'
 import { SemesterSwitcher } from '@/features/semesters/SemesterSwitcher'
 import { SemesterManagerDialog } from '@/features/semesters/SemesterManagerDialog'
 import { NAV_ITEMS } from '@/components/layout/navigation'
@@ -34,6 +35,7 @@ function getInitials(name?: string | null, email?: string | null): string {
 
 export function AppShell({ isPreview = false }: AppShellProps) {
   const { user, signOut } = useAuth()
+  const { pendingCount } = usePendingCount()
   const location = useLocation()
   const navigate = useNavigate()
 
@@ -179,17 +181,29 @@ export function AppShell({ isPreview = false }: AppShellProps) {
               <SemesterSwitcher compact isPreview={isPreview} />
             </div>
 
-            {/* Prominent Pending Attendance Entry Point (live counts added in Phase 3/4) */}
+            {/* Prominent Pending Attendance Entry Point (always visible even if push alerts fail) */}
             <Button
               variant="outline"
               size="sm"
-              className="gap-1.5 text-muted-foreground"
+              className={cn(
+                'gap-1.5',
+                !isPreview && pendingCount > 0
+                  ? 'border-amber-200 bg-amber-50 text-amber-900 hover:bg-amber-100 hover:text-amber-950'
+                  : 'text-muted-foreground',
+              )}
               onClick={() => navigate(`${basePath}/pending`)}
             >
               <Clock className="h-3.5 w-3.5" />
               <span className="hidden sm:inline">Pending</span>
-              <span className="rounded bg-muted px-1.5 py-0.5 text-[11px] font-medium tabular-nums text-foreground">
-                0
+              <span
+                className={cn(
+                  'rounded px-1.5 py-0.5 text-[11px] font-semibold tabular-nums',
+                  !isPreview && pendingCount > 0
+                    ? 'bg-amber-200/80 text-amber-950'
+                    : 'bg-muted text-foreground',
+                )}
+              >
+                {isPreview ? 0 : pendingCount}
               </span>
             </Button>
 
@@ -227,8 +241,8 @@ export function AppShell({ isPreview = false }: AppShellProps) {
         </header>
 
         {/* Page Content */}
-        <main className="flex-1 overflow-y-auto px-4 py-6 pb-20 md:px-6 md:pb-6">
-          <div className="mx-auto max-w-5xl">
+        <main className="flex-1 overflow-y-auto px-4 py-5 pb-20 md:px-6 md:pb-6">
+          <div className="mx-auto max-w-7xl">
             <Outlet />
           </div>
         </main>
