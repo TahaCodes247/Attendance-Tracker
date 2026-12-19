@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom'
-import { ArrowRight, BookOpen, CalendarDays, Layers, Loader2 } from 'lucide-react'
+import { ArrowRight, BookOpen, CalendarDays, Layers, Loader2, Table2 } from 'lucide-react'
 import { useSemesters } from '@/features/semesters/SemesterContext'
 import { SemesterEmptyState } from '@/features/semesters/SemesterEmptyState'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -52,6 +52,12 @@ export function OverviewPage() {
               <ArrowRight />
             </Link>
           </Button>
+          <Button asChild variant="outline" size="sm">
+            <Link to="/timetable">
+              <Table2 />
+              Edit timetable
+            </Link>
+          </Button>
           <Button type="button" variant="outline" size="sm" onClick={openManager}>
             <CalendarDays />
             Switch or edit semester
@@ -66,8 +72,8 @@ export function OverviewPage() {
         </div>
         <h2 className="text-sm font-medium text-foreground">Calendar canvas reserved</h2>
         <p className="mt-1 max-w-md text-xs leading-relaxed text-muted-foreground">
-          Next up: Phase 2 adds the weekly timetable blueprint, attendance math engine, and
-          idempotent class generation. The calendar grid arrives in Phase 3.
+          The Monday–Friday desktop grid (auto-expanding to weekends when needed) and compact
+          mobile daily agenda will be built in Phase 3 using your timetable and attendance engine.
         </p>
       </div>
     </div>

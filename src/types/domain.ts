@@ -1,10 +1,21 @@
-import type { Database, SubjectTypeEnum } from '@/lib/database.types'
+import type {
+  Database,
+  SessionOriginTypeEnum,
+  SessionStatusEnum,
+  SubjectTypeEnum,
+} from '@/lib/database.types'
 
 export type SubjectType = SubjectTypeEnum
+export type SessionOriginType = SessionOriginTypeEnum
+export type SessionStatus = SessionStatusEnum
 
 export type Profile = Database['public']['Tables']['profiles']['Row']
 export type Semester = Database['public']['Tables']['semesters']['Row']
 export type Subject = Database['public']['Tables']['subjects']['Row']
+export type TimetableSlot = Database['public']['Tables']['timetable_slots']['Row']
+export type DayCancellation = Database['public']['Tables']['day_cancellations']['Row']
+export type ClassSession = Database['public']['Tables']['class_sessions']['Row']
+export type AttendanceAuditLog = Database['public']['Tables']['attendance_audit_logs']['Row']
 
 export interface SemesterInput {
   name: string
@@ -26,6 +37,19 @@ export interface SubjectInput {
   paired_subject_id: string | null
 }
 
+export interface TimetableSlotInput {
+  subject_id: string
+  /** ISO weekday: 1 = Monday ... 7 = Sunday. */
+  day_of_week: number
+  /** HH:MM format. */
+  start_time: string
+  /** HH:MM format. */
+  end_time: string
+  room: string | null
+  weight: number
+  effective_from: string
+}
+
 export interface SubjectColorOption {
   label: string
   hex: string
@@ -43,6 +67,16 @@ export const SUBJECT_COLORS: SubjectColorOption[] = [
   { label: 'Rose', hex: '#a86475' },
   { label: 'Plum', hex: '#7e6896' },
   { label: 'Indigo', hex: '#5c6fa6' },
+]
+
+export const DAY_OF_WEEK_OPTIONS: ReadonlyArray<{ value: number; label: string; short: string }> = [
+  { value: 1, label: 'Monday', short: 'Mon' },
+  { value: 2, label: 'Tuesday', short: 'Tue' },
+  { value: 3, label: 'Wednesday', short: 'Wed' },
+  { value: 4, label: 'Thursday', short: 'Thu' },
+  { value: 5, label: 'Friday', short: 'Fri' },
+  { value: 6, label: 'Saturday', short: 'Sat' },
+  { value: 7, label: 'Sunday', short: 'Sun' },
 ]
 
 export const MIN_ALLOWED_ATTENDANCE_PCT = 75

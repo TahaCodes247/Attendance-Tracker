@@ -1,28 +1,52 @@
 /**
- * Timezone-safe helpers for plain `YYYY-MM-DD` date strings.
+ * Timezone-safe helpers for plain `YYYY-MM-DD` date strings and `HH:MM(:SS)` time strings.
  * Parsing year/month/day manually avoids UTC midnight shift bugs.
  */
 
-function parseIsoDate(iso: string): Date {
+export function parseIsoDate(iso: string): Date {
   const [y, m, d] = iso.split('-').map(Number)
   return new Date(y, (m || 1) - 1, d || 1)
 }
 
-export function getTodayIsoDate(): string {
-  const now = new Date()
-  const y = now.getFullYear()
-  const m = String(now.getMonth() + 1).padStart(2, '0')
-  const d = String(now.getDate()).padStart(2, '0')
+export function toIsoDate(date: Date): string {
+  const y = date.getFullYear()
+  const m = String(date.getMonth() + 1).padStart(2, '0')
+  const d = String(date.getDate()).padStart(2, '0')
   return `${y}-${m}-${d}`
+}
+
+export function getTodayIsoDate(): string {
+  return toIsoDate(new Date())
+}
+
+export function addDaysIso(iso: string, days: number): string {
+  const date = parseIsoDate(iso)
+  date.setDate(date.getDate() + days)
+  return toIsoDate(date)
 }
 
 export function addMonthsIso(iso: string, months: number): string {
   const date = parseIsoDate(iso)
   date.setMonth(date.getMonth() + months)
-  const y = date.getFullYear()
-  const m = String(date.getMonth() + 1).padStart(2, '0')
-  const d = String(date.getDate()).padStart(2, '0')
-  return `${y}-${m}-${d}`
+  return toIsoDate(date)
+}
+
+/** ISO weekday: 1 = Monday ... 7 = Sunday. */
+export function getIsoDayOfWeek(iso: string): number {
+  const jsDay = parseIsoDate(iso).getDay()
+  return jsDay === 0 ? 7 : jsDay
+}
+
+export function clampDateRange(
+  startIso: string,
+  endIso: string,
+  minIso: string,
+  maxIso: string,
+): { start: string; end: string } | null {
+  const start = startIso > minIso ? startIso : minIso
+  const end = endIso < maxIso ? endIso : maxIso
+  if (end < start) return null
+  return { start, end }
 }
 
 export function formatDateShort(iso: string): string {
@@ -51,4 +75,28 @@ export function formatDateRange(startIso: string, endIso: string): string {
     year: 'numeric',
   })
   return `${startText} – ${endText}`
+}
+
+/** Strips seconds from PostgreSQL `HH:MM:SS` strings for `<input type="time" />`. */
+export function stripSeconds(timeStr: string): string {
+  return timeStr.slice(0, 5)
+}
+
+/** Formats `HH:MM` or `HH:MM:SS` into clean 12-hour clock text like `9:30 AM`. */
+export function formatTime12h(timeStr: string): string {
+  const [rawHour = '0', rawMin = '00'] = timeStr.split(':')
+  const hour24 = Number.parseInt(rawHour, 10)
+  const minute = rawMin.padStart(2, '0')
+  const suffix = hour24 >= 12 ? 'PM' : 'AM'
+  const hour12 = hour24 % 12 === 0 ? 12 : hour24 % 12
+  return `${hour12}:${minute} ${suffix}`
+}
+
+/** Ensures `HH:MM` converts to `HH:MM:00` for consistent PostgreSQL TIME storage. */
+export function normalizeTimeForDb(timeStr: string): string {
+  const parts = timeStr.trim().split(':')
+  const hh = (parts[0] ?? '00').padStart(2, '0')
+  const mm = (parts[1] ?? '00').padStart(2, '0')
+  const ss = (parts[2] ?? '00').padStart(2, '0')
+  return `${hh}:${mm}:${ss}`
 }

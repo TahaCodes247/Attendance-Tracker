@@ -4,6 +4,7 @@ import { AuthPage } from '@/features/auth/AuthPage'
 import { ProtectedRoute } from '@/features/auth/ProtectedRoute'
 import { SemesterProvider } from '@/features/semesters/SemesterContext'
 import { SubjectsPage } from '@/features/subjects/SubjectsPage'
+import { TimetablePage } from '@/features/timetable/TimetablePage'
 import { AppShell } from '@/components/layout/AppShell'
 import { NAV_ITEMS } from '@/components/layout/navigation'
 import { OverviewPage } from '@/pages/OverviewPage'
@@ -11,7 +12,7 @@ import { ShellPlaceholderPage } from '@/pages/ShellPlaceholderPage'
 import { isSupabaseConfigured } from '@/lib/supabase'
 
 const futurePhaseRoutes = NAV_ITEMS.filter(
-  (item) => item.to !== '/' && item.to !== '/subjects',
+  (item) => item.to !== '/' && item.to !== '/subjects' && item.to !== '/timetable',
 )
 
 const previewPlaceholderRoutes = NAV_ITEMS.filter((item) => item.to !== '/')
@@ -48,6 +49,7 @@ export default function App() {
             >
               <Route index element={<OverviewPage />} />
               <Route path="subjects" element={<SubjectsPage />} />
+              <Route path="timetable" element={<TimetablePage />} />
               {futurePhaseRoutes.map((item) => (
                 <Route
                   key={item.to}
