@@ -198,8 +198,53 @@ export function TimetableImportModal({
     setIsProcessing(false)
 
     if (fnError || fnData?.error) {
+      let detailedMessage = fnData?.error || ''
+
+      // Supabase wraps non-2xx Edge Function responses in a generic FunctionsHttpError.
+      // Read the underlying JSON/text response body to surface the real server message.
+      if (!detailedMessage && fnError && typeof fnError === 'object' && 'context' in fnError) {
+        const ctx = (fnError as { context?: unknown }).context
+        if (ctx instanceof Response) {
+          try {
+            const payload = (await ctx.clone().json()) as {
+              error?: unknown
+              error_message?: unknown
+              message?: unknown
+            }
+            if (typeof payload.error === 'string' && payload.error.trim()) {
+              detailedMessage = payload.error.trim()
+            } else if (typeof payload.error_message === 'string' && payload.error_message.trim()) {
+              detailedMessage = payload.error_message.trim()
+            } else if (typeof payload.message === 'string' && payload.message.trim()) {
+              detailedMessage = payload.message.trim()
+            }
+          } catch {
+            try {
+              const text = (await ctx.clone().text()).trim()
+              if (text) detailedMessage = text.slice(0, 300)
+            } catch {
+              // Ignore body read error and fall back below.
+            }
+          }
+        }
+      }
+
+      // Final fallback: read `error_message` saved directly on `timetable_imports`.
+      if (!detailedMessage) {
+        const { data: failedRow } = await supabase
+          .from('timetable_imports')
+          .select('error_message')
+          .eq('id', importRow.id)
+          .eq('user_id', user.id)
+          .maybeSingle()
+
+        if (failedRow?.error_message) {
+          detailedMessage = failedRow.error_message
+        }
+      }
+
       setErrorMessage(
-        fnData?.error ||
+        detailedMessage ||
           fnError?.message ||
           'Failed to parse timetable. Make sure the parse-timetable Edge Function and GEMINI_API_KEY secret are deployed.',
       )

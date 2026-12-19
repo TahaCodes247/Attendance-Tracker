@@ -158,6 +158,19 @@ function normalizeSlots(raw: unknown): NormalizedSlot[] {
   )
 }
 
+function buildGeminiEndpoint(model: string, apiKey: string): string {
+  const trimmedKey = apiKey.trim()
+  const encodedKey = encodeURIComponent(trimmedKey)
+
+  // Vertex AI Express API keys start with `AQ.` and require aiplatform.googleapis.com.
+  if (trimmedKey.startsWith('AQ.')) {
+    return `https://aiplatform.googleapis.com/v1/publishers/google/models/${model}:generateContent?key=${encodedKey}`
+  }
+
+  // Standard Gemini Developer API keys (e.g. `AIza...`) use generativelanguage.googleapis.com.
+  return `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodedKey}`
+}
+
 async function callGeminiWithFallback(
   apiKey: string,
   base64Data: string,
@@ -166,7 +179,7 @@ async function callGeminiWithFallback(
   let lastError = 'Gemini API request failed.'
 
   for (const model of [...new Set(GEMINI_MODELS)]) {
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`
+    const url = buildGeminiEndpoint(model, apiKey)
 
     const response = await fetch(url, {
       method: 'POST',
