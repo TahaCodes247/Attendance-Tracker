@@ -1,74 +1,73 @@
-import { CheckCircle2, AlertCircle, CalendarDays, Layers, ShieldCheck } from 'lucide-react'
-import { useAuth } from '@/features/auth/AuthContext'
+import { Link } from 'react-router-dom'
+import { ArrowRight, BookOpen, CalendarDays, Layers, Loader2 } from 'lucide-react'
+import { useSemesters } from '@/features/semesters/SemesterContext'
+import { SemesterEmptyState } from '@/features/semesters/SemesterEmptyState'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { formatDateRange } from '@/lib/dates'
 
 export function OverviewPage() {
-  const { user, isConfigured } = useAuth()
+  const { activeSemester, isLoading, openManager } = useSemesters()
+
+  if (isLoading) {
+    return (
+      <div className="flex min-h-[240px] items-center justify-center text-sm text-muted-foreground">
+        <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+        Loading workspace...
+      </div>
+    )
+  }
+
+  if (!activeSemester) {
+    return (
+      <div className="space-y-6">
+        <SemesterEmptyState />
+      </div>
+    )
+  }
 
   return (
     <div className="space-y-6">
-      {/* Phase 0 Calm Status Card */}
+      {/* Active Semester Summary */}
       <Card>
         <CardHeader className="space-y-1">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <CardTitle className="text-base">Workspace ready</CardTitle>
-            <Badge variant="default">Phase 0 Complete</Badge>
+            <CardTitle className="text-base">{activeSemester.name}</CardTitle>
+            <Badge variant="default">Active Semester</Badge>
           </div>
           <CardDescription>
-            Your minimalist responsive shell is set up. Future modules will appear inside this
-            layout phase by phase.
+            {formatDateRange(activeSemester.start_date, activeSemester.end_date)} · Default
+            minimum attendance{' '}
+            <span className="font-medium tabular-nums text-foreground">
+              {activeSemester.min_attendance_pct}%
+            </span>
           </CardDescription>
         </CardHeader>
-        <CardContent className="grid gap-3 sm:grid-cols-3">
-          <div className="rounded-md border border-border bg-muted/30 p-3.5">
-            <div className="mb-1.5 flex items-center gap-2 text-xs font-medium text-foreground">
-              <CalendarDays className="h-3.5 w-3.5 text-primary" />
-              Layout Shell
-            </div>
-            <p className="text-xs leading-relaxed text-muted-foreground">
-              Sidebar on desktop, bottom tabs on mobile. Resize the browser to test both views.
-            </p>
-          </div>
-
-          <div className="rounded-md border border-border bg-muted/30 p-3.5">
-            <div className="mb-1.5 flex items-center gap-2 text-xs font-medium text-foreground">
-              {isConfigured ? (
-                <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
-              ) : (
-                <AlertCircle className="h-3.5 w-3.5 text-amber-600" />
-              )}
-              Supabase
-            </div>
-            <p className="text-xs leading-relaxed text-muted-foreground">
-              {isConfigured
-                ? 'Connected via environment variables.'
-                : 'Awaiting credentials in .env.local.'}
-            </p>
-          </div>
-
-          <div className="rounded-md border border-border bg-muted/30 p-3.5">
-            <div className="mb-1.5 flex items-center gap-2 text-xs font-medium text-foreground">
-              <ShieldCheck className="h-3.5 w-3.5 text-primary" />
-              Authentication
-            </div>
-            <p className="truncate text-xs leading-relaxed text-muted-foreground">
-              {user ? `Signed in as ${user.email}` : 'Preview mode (no active session).'}
-            </p>
-          </div>
+        <CardContent className="flex flex-wrap items-center gap-2">
+          <Button asChild size="sm">
+            <Link to="/subjects">
+              <BookOpen />
+              Manage subjects
+              <ArrowRight />
+            </Link>
+          </Button>
+          <Button type="button" variant="outline" size="sm" onClick={openManager}>
+            <CalendarDays />
+            Switch or edit semester
+          </Button>
         </CardContent>
       </Card>
 
       {/* Upcoming Calendar Canvas Placeholder */}
-      <div className="flex min-h-[280px] flex-col items-center justify-center rounded-lg border border-dashed border-border bg-background px-6 py-12 text-center">
+      <div className="flex min-h-[260px] flex-col items-center justify-center rounded-lg border border-dashed border-border bg-background px-6 py-12 text-center">
         <div className="mb-3 flex h-10 w-10 items-center justify-center rounded-lg border border-border bg-muted/40">
           <Layers className="h-5 w-5 text-muted-foreground" />
         </div>
         <h2 className="text-sm font-medium text-foreground">Calendar canvas reserved</h2>
         <p className="mt-1 max-w-md text-xs leading-relaxed text-muted-foreground">
-          The Monday–Friday desktop grid (auto-expanding to weekends when needed) and compact
-          mobile daily agenda will be built in Phase 3 after database setup (Phase 1) and the
-          attendance calculation engine (Phase 2).
+          Next up: Phase 2 adds the weekly timetable blueprint, attendance math engine, and
+          idempotent class generation. The calendar grid arrives in Phase 3.
         </p>
       </div>
     </div>

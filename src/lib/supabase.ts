@@ -1,4 +1,5 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
+import type { Database } from '@/lib/database.types'
 
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL?.trim()
 const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY?.trim()
@@ -13,16 +14,16 @@ const hasPlaceholderValues =
 export const isSupabaseConfigured = !hasPlaceholderValues
 
 /**
- * Shared Supabase client for browser-side auth and database queries.
+ * Typed Supabase client for browser-side auth and database queries.
  * Returns `null` before `.env.local` is configured so the UI can show
  * a helpful setup message instead of crashing with a blank screen.
  */
-export const supabase: SupabaseClient | null =
+export const supabase: SupabaseClient<Database> | null =
   supabaseUrl &&
   supabaseAnonKey &&
   !supabaseUrl.includes('your-project-id') &&
   !supabaseAnonKey.includes('your-supabase-anon-key')
-    ? createClient(supabaseUrl, supabaseAnonKey, {
+    ? createClient<Database>(supabaseUrl, supabaseAnonKey, {
         auth: {
           persistSession: true,
           autoRefreshToken: true,

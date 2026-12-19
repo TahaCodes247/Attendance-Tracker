@@ -2,26 +2,53 @@ import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import { AuthProvider } from '@/features/auth/AuthContext'
 import { AuthPage } from '@/features/auth/AuthPage'
 import { ProtectedRoute } from '@/features/auth/ProtectedRoute'
+import { SemesterProvider } from '@/features/semesters/SemesterContext'
+import { SubjectsPage } from '@/features/subjects/SubjectsPage'
 import { AppShell } from '@/components/layout/AppShell'
 import { NAV_ITEMS } from '@/components/layout/navigation'
 import { OverviewPage } from '@/pages/OverviewPage'
 import { ShellPlaceholderPage } from '@/pages/ShellPlaceholderPage'
 import { isSupabaseConfigured } from '@/lib/supabase'
 
-const placeholderRoutes = NAV_ITEMS.filter((item) => item.to !== '/')
+const futurePhaseRoutes = NAV_ITEMS.filter(
+  (item) => item.to !== '/' && item.to !== '/subjects',
+)
+
+const previewPlaceholderRoutes = NAV_ITEMS.filter((item) => item.to !== '/')
 
 export default function App() {
   return (
     <AuthProvider>
-      <BrowserRouter>
-        <Routes>
-          <Route path="/login" element={<AuthPage />} />
+      <SemesterProvider>
+        <BrowserRouter>
+          <Routes>
+            <Route path="/login" element={<AuthPage />} />
 
-          {/* Layout preview route is available only before Supabase credentials are configured. */}
-          {!isSupabaseConfigured && (
-            <Route path="/preview" element={<AppShell isPreview />}>
+            {/* Layout preview route is available only before Supabase credentials are configured. */}
+            {!isSupabaseConfigured && (
+              <Route path="/preview" element={<AppShell isPreview />}>
+                <Route index element={<OverviewPage />} />
+                {previewPlaceholderRoutes.map((item) => (
+                  <Route
+                    key={item.to}
+                    path={item.to.slice(1)}
+                    element={<ShellPlaceholderPage item={item} />}
+                  />
+                ))}
+              </Route>
+            )}
+
+            <Route
+              path="/"
+              element={
+                <ProtectedRoute>
+                  <AppShell />
+                </ProtectedRoute>
+              }
+            >
               <Route index element={<OverviewPage />} />
-              {placeholderRoutes.map((item) => (
+              <Route path="subjects" element={<SubjectsPage />} />
+              {futurePhaseRoutes.map((item) => (
                 <Route
                   key={item.to}
                   path={item.to.slice(1)}
@@ -29,29 +56,11 @@ export default function App() {
                 />
               ))}
             </Route>
-          )}
 
-          <Route
-            path="/"
-            element={
-              <ProtectedRoute>
-                <AppShell />
-              </ProtectedRoute>
-            }
-          >
-            <Route index element={<OverviewPage />} />
-            {placeholderRoutes.map((item) => (
-              <Route
-                key={item.to}
-                path={item.to.slice(1)}
-                element={<ShellPlaceholderPage item={item} />}
-              />
-            ))}
-          </Route>
-
-          <Route path="*" element={<Navigate to="/" replace />} />
-        </Routes>
-      </BrowserRouter>
+            <Route path="*" element={<Navigate to="/" replace />} />
+          </Routes>
+        </BrowserRouter>
+      </SemesterProvider>
     </AuthProvider>
   )
 }

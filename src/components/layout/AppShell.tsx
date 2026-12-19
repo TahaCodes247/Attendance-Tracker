@@ -1,8 +1,10 @@
 import { useMemo } from 'react'
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
-import { CalendarDays, ChevronDown, Clock, LogOut, User as UserIcon } from 'lucide-react'
+import { CalendarDays, Clock, LogOut, User as UserIcon } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { useAuth } from '@/features/auth/AuthContext'
+import { SemesterSwitcher } from '@/features/semesters/SemesterSwitcher'
+import { SemesterManagerDialog } from '@/features/semesters/SemesterManagerDialog'
 import { NAV_ITEMS } from '@/components/layout/navigation'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { Button } from '@/components/ui/button'
@@ -82,15 +84,9 @@ export function AppShell({ isPreview = false }: AppShellProps) {
 
         <Separator />
 
-        {/* Semester switcher slot (wired in Phase 1) */}
+        {/* Semester switcher (desktop sidebar) */}
         <div className="px-3 pt-4 pb-2">
-          <div className="flex items-center justify-between rounded-md border border-dashed border-border bg-background px-3 py-2 text-xs text-muted-foreground">
-            <span className="truncate">No semester selected</span>
-            <ChevronDown className="h-3.5 w-3.5 shrink-0 opacity-60" />
-          </div>
-          <p className="mt-1.5 px-1 text-[11px] text-muted-foreground">
-            Semester switcher activates in Phase 1
-          </p>
+          <SemesterSwitcher isPreview={isPreview} />
         </div>
 
         {/* Navigation Links */}
@@ -178,6 +174,11 @@ export function AppShell({ isPreview = false }: AppShellProps) {
           </div>
 
           <div className="flex items-center gap-2">
+            {/* Compact semester switcher in mobile top bar */}
+            <div className="md:hidden">
+              <SemesterSwitcher compact isPreview={isPreview} />
+            </div>
+
             {/* Prominent Pending Attendance Entry Point (live counts added in Phase 3/4) */}
             <Button
               variant="outline"
@@ -263,6 +264,9 @@ export function AppShell({ isPreview = false }: AppShellProps) {
             )
           })}
       </nav>
+
+      {/* Semester Create / Edit / Switch Dialog */}
+      {!isPreview && <SemesterManagerDialog />}
     </div>
   )
 }

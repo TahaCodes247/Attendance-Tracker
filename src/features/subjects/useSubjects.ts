@@ -1,0 +1,153 @@
+import { useCallback, useEffect, useState } from 'react'
+import { supabase } from '@/lib/supabase'
+import { useAuth } from '@/features/auth/AuthContext'
+import type { Subject, SubjectInput } from '@/types/domain'
+
+interface SubjectActionResult {
+  error: string | null
+  subject?: Subject
+}
+
+export function useSubjects(semesterId: string | null) {
+  const { user } = useAuth()
+  const [subjects, setSubjects] = useState<Subject[]>([])
+  const [isLoading, setIsLoading] = useState<boolean>(false)
+  const [error, setError] = useState<string | null>(null)
+
+  const refreshSubjects = useCallback(async () => {
+    if (!supabase || !user || !semesterId) {
+      setSubjects([])
+      setError(null)
+      setIsLoading(false)
+      return
+    }
+
+    setIsLoading(true)
+    setError(null)
+
+    const { data, error: fetchError } = await supabase
+      .from('subjects')
+      .select('*')
+      .eq('user_id', user.id)
+      .eq('semester_id', semesterId)
+      .order('is_archived', { ascending: true })
+      .order('name', { ascending: true })
+
+    if (fetchError) {
+      setError(fetchError.message)
+      setIsLoading(false)
+      return
+    }
+
+    setSubjects(data ?? [])
+    setIsLoading(false)
+  }, [semesterId, user])
+
+  useEffect(() => {
+    // Clear immediately when switching semesters so data from the old semester never flashes.
+    setSubjects([])
+    void refreshSubjects()
+  }, [refreshSubjects])
+
+  const createSubject = useCallback(
+    async (input: SubjectInput): Promise<SubjectActionResult> => {
+      if (!supabase || !user || !semesterId) {
+        return { error: 'Please select an active semester first.' }
+      }
+
+      const { data, error: insertError } = await supabase
+        .from('subjects')
+        .insert({
+          user_id: user.id,
+          semester_id: semesterId,
+          name: input.name.trim(),
+          short_code: input.short_code.trim().toUpperCase(),
+          subject_type: input.subject_type,
+          color_hex: input.color_hex,
+          min_attendance_pct: input.min_attendance_pct,
+          default_weight: input.default_weight,
+          default_room: input.default_room?.trim() || null,
+          teacher_name: input.teacher_name?.trim() || null,
+          paired_subject_id: input.paired_subject_id || null,
+        })
+        .select('*')
+        .single()
+
+      if (insertError) {
+        return { error: insertError.message }
+      }
+
+      await refreshSubjects()
+      return { error: null, subject: data }
+    },
+    [refreshSubjects, semesterId, user],
+  )
+
+  const updateSubject = useCallback(
+    async (id: string, input: SubjectInput): Promise<SubjectActionResult> => {
+      if (!supabase || !user || !semesterId) {
+        return { error: 'Please select an active semester first.' }
+      }
+
+      const { data, error: updateError } = await supabase
+        .from('subjects')
+        .update({
+          name: input.name.trim(),
+          short_code: input.short_code.trim().toUpperCase(),
+          subject_type: input.subject_type,
+          color_hex: input.color_hex,
+          min_attendance_pct: input.min_attendance_pct,
+          default_weight: input.default_weight,
+          default_room: input.default_room?.trim() || null,
+          teacher_name: input.teacher_name?.trim() || null,
+          paired_subject_id: input.paired_subject_id || null,
+        })
+        .eq('id', id)
+        .eq('user_id', user.id)
+        .eq('semester_id', semesterId)
+        .select('*')
+        .single()
+
+      if (updateError) {
+        return { error: updateError.message }
+      }
+
+      await refreshSubjects()
+      return { error: null, subject: data }
+    },
+    [refreshSubjects, semesterId, user],
+  )
+
+  const toggleArchiveSubject = useCallback(
+    async (subject: Subject): Promise<{ error: string | null }> => {
+      if (!supabase || !user || !semesterId) {
+        return { error: 'Please select an active semester first.' }
+      }
+
+      const { error: updateError } = await supabase
+        .from('subjects')
+        .update({ is_archived: !subject.is_archived })
+        .eq('id', subject.id)
+        .eq('user_id', user.id)
+        .eq('semester_id', semesterId)
+
+      if (updateError) {
+        return { error: updateError.message }
+      }
+
+      await refreshSubjects()
+      return { error: null }
+    },
+    [refreshSubjects, semesterId, user],
+  )
+
+  return {
+    subjects,
+    isLoading,
+    error,
+    refreshSubjects,
+    createSubject,
+    updateSubject,
+    toggleArchiveSubject,
+  }
+}
