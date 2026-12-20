@@ -5,7 +5,13 @@ import {
   computeTimetableDiff,
   type IncomingDiffSlot,
 } from '@/lib/attendance/timetableDiff'
-import { addDaysIso, getTodayIsoDate, normalizeTimeForDb } from '@/lib/dates'
+import {
+  addDaysIso,
+  buildCloseSlotPayload,
+  getTodayIsoDate,
+  normalizeTimeForDb,
+  resolveSlotEffectiveDates,
+} from '@/lib/dates'
 import {
   SUBJECT_COLORS,
   type ReviewedTimetableSlot,
@@ -113,13 +119,14 @@ export async function applyTimetableImport(params: {
   const yesterday = addDaysIso(today, -1)
 
   // If this is the very first timetable (no existing slots), apply from semester.start_date.
-  // Otherwise protect past days by applying changes from today (or semester start if in future).
+  // Otherwise protect past days by applying changes from max(today, semester.start_date).
   const isFirstTimetable = existingSlots.length === 0
-  const effectiveFrom = isFirstTimetable
-    ? activeSemester.start_date
-    : today > activeSemester.start_date
-      ? today
-      : activeSemester.start_date
+  const { effective_from: effectiveFrom, effective_until: effectiveUntil } =
+    resolveSlotEffectiveDates(
+      activeSemester.start_date,
+      activeSemester.end_date,
+      isFirstTimetable ? activeSemester.start_date : today,
+    )
 
   // 1. Create any new subjects first.
   const newSubjectPreviews = getNewSubjectsPreview(reviewedRows, existingSubjects.length)
@@ -175,10 +182,7 @@ export async function applyTimetableImport(params: {
     const hasMarkedHistory = (count ?? 0) > 0
 
     if (hasMarkedHistory) {
-      const closePayload =
-        yesterday < oldSlot.effective_from
-          ? { is_active: false, effective_until: yesterday }
-          : { effective_until: yesterday }
+      const closePayload = buildCloseSlotPayload(oldSlot.effective_from, yesterday)
 
       const { error: closeError } = await supabase
         .from('timetable_slots')
@@ -236,6 +240,7 @@ export async function applyTimetableImport(params: {
         room: inc.room?.trim() || null,
         weight: inc.weight,
         effective_from: effectiveFrom,
+        effective_until: effectiveUntil,
         is_active: true,
       }
     })

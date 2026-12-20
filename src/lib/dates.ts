@@ -100,3 +100,34 @@ export function normalizeTimeForDb(timeStr: string): string {
   const ss = (parts[2] ?? '00').padStart(2, '0')
   return `${hh}:${mm}:${ss}`
 }
+
+/**
+ * Builds a valid update payload for retiring a `timetable_slots` row without
+ * violating `timetable_slots_valid_effective_dates` (`effective_until >= effective_from`).
+ * If the slot hasn't started yet (`yesterday < effective_from`), deactivate it with
+ * `effective_until = effective_from` instead of setting `effective_until = yesterday`.
+ */
+export function buildCloseSlotPayload(
+  effectiveFrom: string,
+  yesterdayIso: string,
+): { is_active?: boolean; effective_until: string } {
+  if (yesterdayIso < effectiveFrom) {
+    return { is_active: false, effective_until: effectiveFrom }
+  }
+  return { effective_until: yesterdayIso }
+}
+
+/**
+ * Computes constraint-safe `(effective_from, effective_until)` bounds for a new
+ * `timetable_slots` row inside a semester.
+ */
+export function resolveSlotEffectiveDates(
+  semesterStart: string,
+  semesterEnd: string | null | undefined,
+  preferredStart: string,
+): { effective_from: string; effective_until: string | null } {
+  const effective_from = preferredStart > semesterStart ? preferredStart : semesterStart
+  const effective_until =
+    semesterEnd && semesterEnd >= effective_from ? semesterEnd : null
+  return { effective_from, effective_until }
+}

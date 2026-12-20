@@ -1,7 +1,13 @@
 import { useCallback, useEffect, useState } from 'react'
 import { supabase } from '@/lib/supabase'
 import { useAuth } from '@/features/auth/AuthContext'
-import { addDaysIso, getTodayIsoDate, normalizeTimeForDb } from '@/lib/dates'
+import {
+  addDaysIso,
+  buildCloseSlotPayload,
+  getTodayIsoDate,
+  normalizeTimeForDb,
+  resolveSlotEffectiveDates,
+} from '@/lib/dates'
 import { ensureSessionsForSemester } from '@/lib/attendance/sessionGenerator'
 import type { Semester, TimetableSlot, TimetableSlotInput } from '@/types/domain'
 
@@ -85,6 +91,13 @@ export function useTimetable(activeSemester: Semester | null) {
         return { error: 'Please select an active semester first.' }
       }
 
+      const { effective_from: safeFrom, effective_until: safeUntil } =
+        resolveSlotEffectiveDates(
+          activeSemester.start_date,
+          activeSemester.end_date,
+          input.effective_from,
+        )
+
       const { error: insertError } = await supabase.from('timetable_slots').insert({
         user_id: user.id,
         semester_id: activeSemester.id,
@@ -94,7 +107,8 @@ export function useTimetable(activeSemester: Semester | null) {
         end_time: normalizeTimeForDb(input.end_time),
         room: input.room?.trim() || null,
         weight: input.weight,
-        effective_from: input.effective_from,
+        effective_from: safeFrom,
+        effective_until: safeUntil,
         is_active: true,
       })
 
@@ -150,11 +164,8 @@ export function useTimetable(activeSemester: Semester | null) {
 
       if (hasMarkedHistory) {
         // Mid-semester protection:
-        // 1. Close out the old slot as of yesterday (never altering past records).
-        const closePayload =
-          yesterday < slot.effective_from
-            ? { is_active: false, effective_until: yesterday }
-            : { effective_until: yesterday }
+        // 1. Close out the old slot cleanly without violating `effective_until >= effective_from`.
+        const closePayload = buildCloseSlotPayload(slot.effective_from, yesterday)
 
         const { error: closeError } = await supabase
           .from('timetable_slots')
@@ -179,13 +190,14 @@ export function useTimetable(activeSemester: Semester | null) {
           return { error: cleanupError.message }
         }
 
-        // 3. Insert the replacement slot starting today (or clamped inside semester bounds).
-        const effectiveFrom =
-          input.effective_from >= today
-            ? input.effective_from
-            : today > activeSemester.start_date
-              ? today
-              : activeSemester.start_date
+        // 3. Insert the replacement slot with constraint-safe effective dates.
+        const preferredStart = input.effective_from >= today ? input.effective_from : today
+        const { effective_from: effectiveFrom, effective_until: effectiveUntil } =
+          resolveSlotEffectiveDates(
+            activeSemester.start_date,
+            activeSemester.end_date,
+            preferredStart,
+          )
 
         const { error: insertError } = await supabase.from('timetable_slots').insert({
           user_id: user.id,
@@ -197,6 +209,7 @@ export function useTimetable(activeSemester: Semester | null) {
           room: input.room?.trim() || null,
           weight: input.weight,
           effective_from: effectiveFrom,
+          effective_until: effectiveUntil,
           is_active: true,
         })
 
@@ -216,6 +229,13 @@ export function useTimetable(activeSemester: Semester | null) {
       }
 
       // No marked history yet — safe to update in place and rebuild unmarked pending sessions.
+      const { effective_from: updatedFrom, effective_until: updatedUntil } =
+        resolveSlotEffectiveDates(
+          activeSemester.start_date,
+          activeSemester.end_date,
+          input.effective_from,
+        )
+
       const { error: updateError } = await supabase
         .from('timetable_slots')
         .update({
@@ -225,7 +245,8 @@ export function useTimetable(activeSemester: Semester | null) {
           end_time: normalizeTimeForDb(input.end_time),
           room: input.room?.trim() || null,
           weight: input.weight,
-          effective_from: input.effective_from,
+          effective_from: updatedFrom,
+          effective_until: updatedUntil,
         })
         .eq('id', slot.id)
         .eq('user_id', user.id)
@@ -281,11 +302,8 @@ export function useTimetable(activeSemester: Semester | null) {
       const hasMarkedHistory = (count ?? 0) > 0
 
       if (hasMarkedHistory) {
-        // Retire the slot cleanly without touching any past attendance records.
-        const closePayload =
-          yesterday < slot.effective_from
-            ? { is_active: false, effective_until: yesterday }
-            : { effective_until: yesterday }
+        // Retire the slot cleanly without violating `effective_until >= effective_from`.
+        const closePayload = buildCloseSlotPayload(slot.effective_from, yesterday)
 
         const { error: closeError } = await supabase
           .from('timetable_slots')
