@@ -246,7 +246,7 @@ export function TimetableImportModal({
       setErrorMessage(
         detailedMessage ||
           fnError?.message ||
-          'Failed to parse timetable. Make sure the parse-timetable Edge Function and GEMINI_API_KEY secret are deployed.',
+          'Failed to parse timetable. Make sure the parse-timetable Edge Function and GROQ_API_KEY secret are deployed.',
       )
       return
     }

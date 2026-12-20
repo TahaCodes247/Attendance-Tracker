@@ -1,11 +1,11 @@
-// Supabase Edge Function: parse-timetable
+// Supabase Edge Function: parse-timetable (Groq Vision API)
 // Deploy: supabase functions deploy parse-timetable
-// Secret: supabase secrets set GEMINI_API_KEY=your_gemini_api_key
+// Secret: supabase secrets set GROQ_API_KEY=your_groq_api_key
 //
-// Authenticates the caller, downloads their uploaded timetable PDF/image from
-// the private `timetables` bucket, calls Gemini Vision with a strict JSON schema,
-// saves normalized draft slots to `timetable_imports.raw_ai_json`, and marks the
-// import `needs_review` (never writing directly to the live timetable).
+// Authenticates the caller, downloads their uploaded timetable image from the
+// private `timetables` bucket, calls Groq's OpenAI-compatible Vision API
+// (`meta-llama/llama-4-scout-17b-16e-instruct`), normalizes the extracted slots,
+// and stores them in `timetable_imports.raw_ai_json` with status `needs_review`.
 
 import { createClient } from 'npm:@supabase/supabase-js@2'
 
@@ -15,58 +15,44 @@ const CORS_HEADERS = {
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
 }
 
-const ALLOWED_MIME_TYPES = new Set([
-  'application/pdf',
+const ALLOWED_IMAGE_MIME_TYPES = new Set([
   'image/png',
   'image/jpeg',
   'image/webp',
 ])
 
-const GEMINI_MODELS = [
-  Deno.env.get('GEMINI_MODEL')?.trim() || 'gemini-3.8-flash',
-  'gemini-3.6-flash',
-]
+const GROQ_API_URL = 'https://api.groq.com/openai/v1/chat/completions'
+const GROQ_MODEL =
+  Deno.env.get('GROQ_MODEL')?.trim() || 'meta-llama/llama-4-scout-17b-16e-instruct'
 
 const EXTRACTION_PROMPT = `You are a college timetable parser.
-Extract every recurring weekly class slot visible in the uploaded timetable (PDF or image).
+Extract every recurring weekly class slot visible in the uploaded timetable image.
 
 Rules:
-1. day_of_week must be an ISO integer: 1=Monday, 2=Tuesday, 3=Wednesday, 4=Thursday, 5=Friday, 6=Saturday, 7=Sunday.
-2. start_time and end_time must be 24-hour "HH:MM" strings (e.g., "09:00", "14:30"). Always ensure end_time > start_time.
-3. subject_name: full readable subject name if visible; otherwise a clean expanded title.
-4. short_code: concise uppercase abbreviation (e.g., "CS201", "DBMS", "PHY-L"). Use distinct codes for theory vs. practical lab when possible.
-5. subject_type: "practical" if labeled Lab, Practical, Workshop, Studio, or clearly a multi-hour laboratory block (>= 2 hours); otherwise "theory".
-6. room: room/lab number or name if visible, otherwise null.
-7. weight: default to 1 (session-based attendance by default).
-8. Ignore breaks, lunch, free periods, and blank cells.
-9. If a multi-hour lab spans consecutive time slots for the same subject/room, return it as a single slot spanning the full start_time to end_time.
-10. Return ONLY valid JSON matching the schema.`
-
-const RESPONSE_SCHEMA = {
-  type: 'ARRAY',
-  items: {
-    type: 'OBJECT',
-    properties: {
-      day_of_week: { type: 'INTEGER' },
-      start_time: { type: 'STRING' },
-      end_time: { type: 'STRING' },
-      subject_name: { type: 'STRING' },
-      short_code: { type: 'STRING' },
-      subject_type: { type: 'STRING', enum: ['theory', 'practical'] },
-      room: { type: 'STRING', nullable: true },
-      weight: { type: 'INTEGER' },
-    },
-    required: [
-      'day_of_week',
-      'start_time',
-      'end_time',
-      'subject_name',
-      'short_code',
-      'subject_type',
-      'weight',
-    ],
-  },
-}
+1. Return ONLY a valid JSON object in this exact shape:
+   {
+     "slots": [
+       {
+         "day_of_week": 1,
+         "start_time": "09:00",
+         "end_time": "10:00",
+         "subject_name": "Data Structures",
+         "short_code": "DSA",
+         "subject_type": "theory",
+         "room": "Room 204",
+         "weight": 1
+       }
+     ]
+   }
+2. day_of_week must be an ISO integer: 1=Monday, 2=Tuesday, 3=Wednesday, 4=Thursday, 5=Friday, 6=Saturday, 7=Sunday.
+3. start_time and end_time must be 24-hour "HH:MM" strings (e.g., "09:00", "14:30"). Always ensure end_time > start_time.
+4. subject_name: full readable subject name if visible; otherwise a clean expanded title.
+5. short_code: concise uppercase abbreviation (e.g., "CS201", "DBMS", "PHY-L"). Use distinct codes for theory vs. practical lab when possible.
+6. subject_type: "practical" if labeled Lab, Practical, Workshop, Studio, or clearly a multi-hour laboratory block (>= 2 hours); otherwise "theory".
+7. room: room/lab number or name if visible, otherwise null.
+8. weight: integer, default to 1 (session-based attendance by default).
+9. Ignore breaks, lunch, free periods, and blank cells.
+10. If a multi-hour lab spans consecutive time slots for the same subject/room, return it as a single slot spanning the full start_time to end_time.`
 
 interface RawExtractedSlot {
   day_of_week?: unknown
@@ -97,7 +83,7 @@ function jsonResponse(body: Record<string, unknown>, status = 200) {
   })
 }
 
-/** Chunked base64 encoder so large PDFs/images never overflow the call stack. */
+/** Chunked base64 encoder so large images never overflow the call stack. */
 function arrayBufferToBase64(buffer: ArrayBuffer): string {
   const bytes = new Uint8Array(buffer)
   const chunkSize = 8192
@@ -120,10 +106,15 @@ function normalizeTime(value: unknown): string | null {
 }
 
 function normalizeSlots(raw: unknown): NormalizedSlot[] {
-  if (!Array.isArray(raw)) return []
+  const list = Array.isArray(raw)
+    ? raw
+    : raw && typeof raw === 'object' && Array.isArray((raw as { slots?: unknown }).slots)
+      ? (raw as { slots: unknown[] }).slots
+      : []
+
   const cleaned: NormalizedSlot[] = []
 
-  for (const item of raw as RawExtractedSlot[]) {
+  for (const item of list as RawExtractedSlot[]) {
     const day = Number(item.day_of_week)
     const start = normalizeTime(item.start_time)
     const end = normalizeTime(item.end_time)
@@ -158,82 +149,52 @@ function normalizeSlots(raw: unknown): NormalizedSlot[] {
   )
 }
 
-function buildGeminiEndpoint(model: string, apiKey: string): string {
-  const trimmedKey = apiKey.trim()
-
-  // Vertex AI Express API keys start with `AQ.` and require aiplatform.googleapis.com.
-  if (trimmedKey.startsWith('AQ.')) {
-    return `https://aiplatform.googleapis.com/v1/publishers/google/models/${model}:generateContent`
-  }
-
-  // Standard Gemini Developer API keys (e.g. `AIza...`) use generativelanguage.googleapis.com.
-  return `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`
-}
-
-async function callGeminiWithFallback(
+async function callGroqVision(
   apiKey: string,
   base64Data: string,
   mimeType: string,
 ): Promise<NormalizedSlot[]> {
-  let lastError = 'Gemini API request failed.'
-  const trimmedKey = apiKey.trim()
-
-  for (const model of [...new Set(GEMINI_MODELS)]) {
-    const url = buildGeminiEndpoint(model, trimmedKey)
-
-    const response = await fetch(url, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-goog-api-key': trimmedKey,
-      },
-      body: JSON.stringify({
-        contents: [
-          {
-            role: 'user',
-            parts: [
-              { text: EXTRACTION_PROMPT },
-              {
-                inlineData: {
-                  mimeType,
-                  data: base64Data,
-                },
+  const response = await fetch(GROQ_API_URL, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${apiKey.trim()}`,
+    },
+    body: JSON.stringify({
+      model: GROQ_MODEL,
+      temperature: 0.1,
+      response_format: { type: 'json_object' },
+      messages: [
+        {
+          role: 'user',
+          content: [
+            { type: 'text', text: EXTRACTION_PROMPT },
+            {
+              type: 'image_url',
+              image_url: {
+                url: `data:${mimeType};base64,${base64Data}`,
               },
-            ],
-          },
-        ],
-        generationConfig: {
-          temperature: 0.1,
-          responseMimeType: 'application/json',
-          responseSchema: RESPONSE_SCHEMA,
+            },
+          ],
         },
-      }),
-    })
+      ],
+    }),
+  })
 
-    if (!response.ok) {
-      const errText = await response.text()
-      lastError = `Model ${model} returned ${response.status}: ${errText.slice(0, 300)}`
-      // Retry fallback model on not-found, rate-limit, or transient server errors.
-      if (response.status === 404 || response.status === 429 || response.status >= 500) {
-        continue
-      }
-      throw new Error(lastError)
-    }
-
-    const payload = await response.json()
-    const rawText: string | undefined =
-      payload?.candidates?.[0]?.content?.parts?.[0]?.text
-
-    if (!rawText) {
-      lastError = `Model ${model} returned an empty response.`
-      continue
-    }
-
-    const parsed = JSON.parse(rawText)
-    return normalizeSlots(parsed)
+  if (!response.ok) {
+    const errText = await response.text()
+    throw new Error(`Groq API returned ${response.status}: ${errText.slice(0, 300)}`)
   }
 
-  throw new Error(lastError)
+  const payload = await response.json()
+  const rawText: string | undefined = payload?.choices?.[0]?.message?.content
+
+  if (!rawText) {
+    throw new Error('Groq Vision returned an empty response.')
+  }
+
+  const parsed = JSON.parse(rawText)
+  return normalizeSlots(parsed)
 }
 
 Deno.serve(async (req: Request) => {
@@ -247,15 +208,15 @@ Deno.serve(async (req: Request) => {
 
   const supabaseUrl = Deno.env.get('SUPABASE_URL')
   const supabaseAnonKey = Deno.env.get('SUPABASE_ANON_KEY')
-  const geminiApiKey = Deno.env.get('GEMINI_API_KEY')
+  const groqApiKey = Deno.env.get('GROQ_API_KEY')
   const authHeader = req.headers.get('Authorization')
 
   if (!supabaseUrl || !supabaseAnonKey) {
     return jsonResponse({ error: 'Supabase environment variables are missing.' }, 500)
   }
-  if (!geminiApiKey) {
+  if (!groqApiKey) {
     return jsonResponse(
-      { error: 'GEMINI_API_KEY secret is not set on this Supabase project.' },
+      { error: 'GROQ_API_KEY secret is not set on this Supabase project.' },
       500,
     )
   }
@@ -289,12 +250,25 @@ Deno.serve(async (req: Request) => {
   if (!importId || !filePath || !mimeType) {
     return jsonResponse({ error: 'import_id, file_path, and mime_type are required.' }, 400)
   }
-  if (!ALLOWED_MIME_TYPES.has(mimeType)) {
+
+  if (mimeType === 'application/pdf') {
+    const pdfMessage =
+      'Groq Vision accepts image files only. Please upload a clear PNG, JPG, or WEBP screenshot of your timetable instead of a PDF.'
+    await supabase
+      .from('timetable_imports')
+      .update({ status: 'failed', error_message: pdfMessage })
+      .eq('id', importId)
+      .eq('user_id', user.id)
+    return jsonResponse({ error: pdfMessage }, 400)
+  }
+
+  if (!ALLOWED_IMAGE_MIME_TYPES.has(mimeType)) {
     return jsonResponse(
-      { error: 'Unsupported file type. Upload a PDF, PNG, JPG, or WEBP file.' },
+      { error: 'Unsupported file type. Please upload a PNG, JPG, or WEBP image.' },
       400,
     )
   }
+
   if (!filePath.startsWith(`${user.id}/`)) {
     return jsonResponse({ error: 'Access denied to this timetable file path.' }, 403)
   }
@@ -309,11 +283,11 @@ Deno.serve(async (req: Request) => {
     }
 
     const base64Data = arrayBufferToBase64(await blob.arrayBuffer())
-    const slots = await callGeminiWithFallback(geminiApiKey, base64Data, mimeType)
+    const slots = await callGroqVision(groqApiKey, base64Data, mimeType)
 
     if (slots.length === 0) {
       throw new Error(
-        'No readable class slots were detected. Try a clearer image or PDF, or add rows manually.',
+        'No readable class slots were detected. Try a clearer image, or add rows manually.',
       )
     }
 
