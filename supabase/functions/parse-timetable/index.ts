@@ -27,60 +27,45 @@ const GROQ_MODEL =
 
 function buildExtractionPrompt(section: string, electives: string): string {
   const sectionRule = section
-    ? `11. SECTION FILTER (user's section is "${section}"):
-    - EXCLUDE any class, lab, or tutorial explicitly labeled for a DIFFERENT section (e.g., "Section - B", "Sec. B", "SEC B" if the user is in Section A).
-    - KEEP shared lectures that have NO section label, AND classes matching "${section}" (including combined labels like "Section A & B" or "Sec A/B").
-    - Strip the section label (like "Sec. A", "Section - A", "SEC A") from subject_name.
-    - Set section_tag to the clean short label (e.g. "A", "B"), or null if shared / no section tag.`
-    : `11. SECTION LABELS:
-    - If a class/lab/tutorial has a section label (e.g. "Section - A", "Sec. B", "SEC A"), extract it cleanly into section_tag (e.g. "A", "B") and strip the section label from subject_name.
-    - If a class has no section label or applies to all sections, set section_tag to null.`
+    ? `SECTION FILTER (user's section: "${section}"):
+- EXCLUDE any class/lab/tutorial explicitly labeled for a DIFFERENT section (e.g., "Sec. B", "Section - B", "SEC B" when user is Section A).
+- KEEP shared lectures (no section tag) AND classes matching "${section}" (including "Section A & B" / "Sec A/B").
+- Strip the section label from "n" and set "sec" to the short tag (e.g. "A", "B") or null if shared.`
+    : `SECTION LABELS:
+- Strip section labels (e.g. "Sec. A", "Section - B") from "n" and set "sec" to the short tag (e.g. "A", "B") or null if shared.`
 
   const electiveRule = electives
-    ? `12. ELECTIVE OPTIONS (user's selected elective(s): "${electives}"):
-    - When a cell lists multiple "Any One" elective options (e.g. "NCC, NSS, CA, PT & Games, Entrepreneurship"), include ONLY the option(s) matching "${electives}".
-    - Map the exact course code / full title from the bottom legend table if one is present on the timetable.
-    - Mark matched elective slot(s) with is_elective: true.`
-    : `12. ELECTIVE OPTIONS (user did not specify electives):
-    - When a cell lists multiple "Any One" elective options (e.g. "NCC, NSS, CA, PT & Games, Entrepreneurship"), emit EACH option as a separate slot object in the array with the same day_of_week, start_time, and end_time.
-    - Map each option's course code / full title from the bottom legend table if visible.
-    - Mark every emitted option with is_elective: true so the student can keep theirs and delete the others.`
+    ? `ELECTIVES (user chose: "${electives}"):
+- In multi-option "Any One" cells, output ONLY matching elective(s), mapping title/code from the legend table if shown, and set "el":true.`
+    : `ELECTIVES (not specified):
+- In multi-option "Any One" cells, emit each option as a separate item with "el":true so the student can keep theirs and delete the rest.`
 
-  return `You are a college timetable parser.
-Extract every recurring weekly class slot visible in the uploaded timetable image.
+  return `Extract EVERY recurring class slot from this college timetable image.
 
-Rules:
-1. Return ONLY a valid JSON object in this exact shape:
-   {
-     "slots": [
-       {
-         "day_of_week": 1,
-         "start_time": "09:00",
-         "end_time": "10:00",
-         "subject_name": "Data Structures",
-         "short_code": "DSA",
-         "subject_type": "theory",
-         "room": "Room 204",
-         "weight": 1,
-         "section_tag": null,
-         "is_elective": false
-       }
-     ]
-   }
-2. day_of_week must be an ISO integer: 1=Monday, 2=Tuesday, 3=Wednesday, 4=Thursday, 5=Friday, 6=Saturday, 7=Sunday.
-3. start_time and end_time must be 24-hour "HH:MM" strings (e.g., "09:00", "14:30"). Always ensure end_time > start_time.
-4. subject_name: full readable subject name if visible; otherwise a clean expanded title. Use any legend table at the bottom/side of the sheet to expand abbreviations cleanly.
-5. short_code: concise uppercase abbreviation (e.g., "CS201", "DBMS", "PHY-L"). Use distinct codes for theory vs. practical lab when possible.
-6. subject_type: "practical" if labeled Lab, Practical, Workshop, Studio, or clearly a multi-hour laboratory block (>= 2 hours); otherwise "theory".
-7. room: room/lab number or name if visible, otherwise null.
-8. weight: integer, default to 1 (session-based attendance by default).
-9. Ignore breaks, lunch, free periods, and blank cells.
-10. If a multi-hour lab spans consecutive time slots for the same subject/room, return it as a single slot spanning the full start_time to end_time.
+CRITICAL GRID SCANNING RULE:
+Scan EVERY weekday row in the grid from top to bottom: Monday, Tuesday, Wednesday, Thursday, and Friday (and Saturday/Sunday if present). Do NOT stop after Wednesday.
+Thursday and Friday often contain stacked two-line cells (e.g., "Chemistry (T)/ Sec. A/ 208" on top and "BE (T)/ Sec B/ 235" below, or "Engineering Graphics / SEC B /203" above "Chemistry Lab. / Section A"). Read BOTH lines of every cell and apply the section filter ("Sec. A" vs "Sec. B") to each line independently.
+
+COMPACT JSON OUTPUT FORMAT (no markdown, no explanations):
+{"slots":[{"d":1,"s":"09:00","e":"10:00","n":"Data Structures","c":"DSA","t":"T","r":"204","w":1,"sec":null,"el":false}]}
+Keys:
+- d: ISO day 1=Mon, 2=Tue, 3=Wed, 4=Thu, 5=Fri, 6=Sat, 7=Sun
+- s, e: 24h "HH:MM" start/end (e > s; merge consecutive blocks of the same lab into one slot)
+- n: clean subject name (use legend table if visible)
+- c: uppercase short code (distinct for theory vs lab, e.g. "DBMS", "DBMS-L")
+- t: "P" for Lab/Practical/Workshop/Studio/2+ hr lab block, otherwise "T"
+- r: room/lab string or null
+- w: integer weight (default 1)
+- sec: section tag ("A", "B") or null
+- el: boolean (true for elective options)
+Ignore breaks, lunch, free periods, and empty cells.
+
 ${sectionRule}
 ${electiveRule}`
 }
 
 interface RawExtractedSlot {
+  // Canonical keys (legacy/fallback)
   day_of_week?: unknown
   start_time?: unknown
   end_time?: unknown
@@ -91,6 +76,17 @@ interface RawExtractedSlot {
   weight?: unknown
   section_tag?: unknown
   is_elective?: unknown
+  // Compact keys (token-saving format)
+  d?: unknown
+  s?: unknown
+  e?: unknown
+  n?: unknown
+  c?: unknown
+  t?: unknown
+  r?: unknown
+  w?: unknown
+  sec?: unknown
+  el?: unknown
 }
 
 interface NormalizedSlot {
@@ -155,22 +151,34 @@ function normalizeSlots(raw: unknown): NormalizedSlot[] {
   const cleaned: NormalizedSlot[] = []
 
   for (const item of list as RawExtractedSlot[]) {
-    const day = Number(item.day_of_week)
-    const start = normalizeTime(item.start_time)
-    const end = normalizeTime(item.end_time)
-    const name = typeof item.subject_name === 'string' ? item.subject_name.trim() : ''
-    const code = typeof item.short_code === 'string' ? item.short_code.trim().toUpperCase() : ''
+    const rawDay = item.d ?? item.day_of_week
+    const rawStart = item.s ?? item.start_time
+    const rawEnd = item.e ?? item.end_time
+    const rawName = item.n ?? item.subject_name
+    const rawCode = item.c ?? item.short_code
+    const rawType = item.t ?? item.subject_type
+    const rawRoom = item.r ?? item.room
+    const rawWeight = item.w ?? item.weight
+    const rawSec = item.sec ?? item.section_tag
+    const rawElective = item.el ?? item.is_elective
+
+    const day = Number(rawDay)
+    const start = normalizeTime(rawStart)
+    const end = normalizeTime(rawEnd)
+    const name = typeof rawName === 'string' ? rawName.trim() : ''
+    const code = typeof rawCode === 'string' ? rawCode.trim().toUpperCase() : ''
 
     if (!Number.isInteger(day) || day < 1 || day > 7) continue
     if (!start || !end || end <= start) continue
     if (!name && !code) continue
 
-    const subjectType = item.subject_type === 'practical' ? 'practical' : 'theory'
-    const weight = Number.isInteger(Number(item.weight)) && Number(item.weight) >= 1
-      ? Math.trunc(Number(item.weight))
-      : 1
+    const normalizedTypeStr = typeof rawType === 'string' ? rawType.trim().toLowerCase() : ''
+    const subjectType =
+      normalizedTypeStr === 'p' || normalizedTypeStr === 'practical' ? 'practical' : 'theory'
+    const weightNum = Number(rawWeight)
+    const weight = Number.isInteger(weightNum) && weightNum >= 1 ? Math.trunc(weightNum) : 1
     const room =
-      typeof item.room === 'string' && item.room.trim().length > 0 ? item.room.trim() : null
+      typeof rawRoom === 'string' && rawRoom.trim().length > 0 ? rawRoom.trim() : null
 
     cleaned.push({
       day_of_week: day,
@@ -181,8 +189,8 @@ function normalizeSlots(raw: unknown): NormalizedSlot[] {
       subject_type: subjectType,
       room,
       weight,
-      section_tag: normalizeSectionTag(item.section_tag),
-      is_elective: Boolean(item.is_elective),
+      section_tag: normalizeSectionTag(rawSec),
+      is_elective: Boolean(rawElective),
     })
   }
 
@@ -200,32 +208,51 @@ async function callGroqVision(
 ): Promise<NormalizedSlot[]> {
   const prompt = buildExtractionPrompt(section, electives)
 
-  const response = await fetch(GROQ_API_URL, {
+  const baseBody = {
+    model: GROQ_MODEL,
+    temperature: 0.1,
+    max_completion_tokens: 4096,
+    response_format: { type: 'json_object' as const },
+    messages: [
+      {
+        role: 'user',
+        content: [
+          { type: 'text', text: prompt },
+          {
+            type: 'image_url',
+            image_url: {
+              url: `data:${mimeType};base64,${base64Data}`,
+            },
+          },
+        ],
+      },
+    ],
+  }
+
+  // Try disabling verbose thinking tokens first (saves output budget on reasoning models like Qwen3.8).
+  // If a model does not accept `reasoning_effort`, retry once cleanly without it.
+  let response = await fetch(GROQ_API_URL, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
       Authorization: `Bearer ${apiKey.trim()}`,
     },
-    body: JSON.stringify({
-      model: GROQ_MODEL,
-      temperature: 0.1,
-      response_format: { type: 'json_object' },
-      messages: [
-        {
-          role: 'user',
-          content: [
-            { type: 'text', text: prompt },
-            {
-              type: 'image_url',
-              image_url: {
-                url: `data:${mimeType};base64,${base64Data}`,
-              },
-            },
-          ],
-        },
-      ],
-    }),
+    body: JSON.stringify({ ...baseBody, reasoning_effort: 'none' }),
   })
+
+  if (response.status === 400) {
+    const errPreview = await response.clone().text()
+    if (/reasoning_effort/i.test(errPreview)) {
+      response = await fetch(GROQ_API_URL, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${apiKey.trim()}`,
+        },
+        body: JSON.stringify(baseBody),
+      })
+    }
+  }
 
   if (!response.ok) {
     const errText = await response.text()

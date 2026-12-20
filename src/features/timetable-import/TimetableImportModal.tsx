@@ -154,6 +154,27 @@ export function TimetableImportModal({
 
   const hiddenBySectionCount = rows.length - activeRows.length
 
+  // Day-completeness check across Monday–Friday (1..5) so truncated AI responses are obvious.
+  const weekdayCounts = useMemo(() => {
+    const counts = new Map<number, number>()
+    for (let d = 1; d <= 7; d += 1) counts.set(d, 0)
+    for (const row of activeRows) {
+      counts.set(row.day_of_week, (counts.get(row.day_of_week) ?? 0) + 1)
+    }
+    return counts
+  }, [activeRows])
+
+  const missingWeekdays = useMemo(() => {
+    const names = [
+      { value: 1, label: 'Monday' },
+      { value: 2, label: 'Tuesday' },
+      { value: 3, label: 'Wednesday' },
+      { value: 4, label: 'Thursday' },
+      { value: 5, label: 'Friday' },
+    ]
+    return names.filter((d) => (weekdayCounts.get(d.value) ?? 0) === 0)
+  }, [weekdayCounts])
+
   const diff = useMemo(() => {
     const incoming = toIncomingDiffSlots(activeRows, subjectById)
     return computeTimetableDiff(existingSlots, incoming, subjectLabelById)
@@ -584,6 +605,42 @@ export function TimetableImportModal({
                 <Plus className="h-3.5 w-3.5" />
                 Add row
               </Button>
+            </div>
+
+            {/* Weekday Completeness Bar & Warning */}
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {DAY_OF_WEEK_OPTIONS.slice(0, 6).map((d) => {
+                  const count = weekdayCounts.get(d.value) ?? 0
+                  const isMissingRequired = d.value <= 5 && count === 0
+                  return (
+                    <span
+                      key={d.value}
+                      className={cn(
+                        'inline-flex items-center gap-1 rounded border px-2 py-0.5 text-[10px] font-medium tabular-nums',
+                        isMissingRequired
+                          ? 'border-amber-200 bg-amber-50 text-amber-800'
+                          : 'border-border bg-muted/30 text-muted-foreground',
+                      )}
+                    >
+                      {d.short}: <strong className="text-foreground">{count}</strong>
+                    </span>
+                  )
+                })}
+              </div>
+
+              {missingWeekdays.length > 0 && (
+                <div
+                  role="status"
+                  className="flex items-start gap-2 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900"
+                >
+                  <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-700" />
+                  <span>
+                    <strong>{missingWeekdays.map((d) => d.label).join(', ')}</strong> classes were
+                    not detected — you can add them manually below or re-run import.
+                  </span>
+                </div>
+              )}
             </div>
 
             {/* Dynamic Section Filter Chips */}
