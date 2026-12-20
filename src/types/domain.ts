@@ -28,6 +28,10 @@ export interface ExtractedTimetableSlot {
   subject_type: SubjectType
   room: string | null
   weight: number
+  /** Section identifier when specified in the timetable (e.g., "A", "B", or null for shared). */
+  section_tag?: string | null
+  /** True when extracted from a multi-option "Any One" elective cell. */
+  is_elective?: boolean
 }
 
 export interface ReviewedTimetableSlot extends ExtractedTimetableSlot {

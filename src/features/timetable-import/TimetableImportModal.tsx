@@ -17,6 +17,7 @@ import { usePendingCount } from '@/features/calendar/PendingCountContext'
 import { Dialog } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
 import { Badge } from '@/components/ui/badge'
 import { cn } from '@/lib/utils'
 import { formatTime12h } from '@/lib/dates'
@@ -48,6 +49,8 @@ const ACCEPTED_TYPES = new Set([
   'image/jpeg',
   'image/webp',
 ])
+
+const SECTION_STORAGE_KEY = 'smart_attendance_last_section'
 
 function dayShortLabel(day: number): string {
   return DAY_OF_WEEK_OPTIONS.find((d) => d.value === day)?.short ?? `Day ${day}`
@@ -84,6 +87,15 @@ export function TimetableImportModal({
 
   const [step, setStep] = useState<ImportStep>('upload')
   const [dragActive, setDragActive] = useState(false)
+  const [sectionInput, setSectionInput] = useState<string>(() => {
+    try {
+      return window.localStorage.getItem(SECTION_STORAGE_KEY) ?? ''
+    } catch {
+      return ''
+    }
+  })
+  const [electivesInput, setElectivesInput] = useState('')
+  const [activeSectionFilter, setActiveSectionFilter] = useState<string>('all')
   const [isProcessing, setIsProcessing] = useState(false)
   const [processingLabel, setProcessingLabel] = useState('')
   const [importId, setImportId] = useState<string | null>(null)
@@ -96,6 +108,7 @@ export function TimetableImportModal({
     if (!open) return
     setStep('upload')
     setDragActive(false)
+    setActiveSectionFilter('all')
     setIsProcessing(false)
     setProcessingLabel('')
     setImportId(null)
@@ -120,14 +133,35 @@ export function TimetableImportModal({
     [existingSubjects],
   )
 
+  // Distinct section tags extracted from the uploaded timetable (e.g. "A", "B").
+  const detectedSections = useMemo(() => {
+    const tags = new Set<string>()
+    for (const row of rows) {
+      if (row.section_tag) tags.add(row.section_tag.toUpperCase())
+    }
+    return Array.from(tags).sort()
+  }, [rows])
+
+  // Rows kept active by the selected section filter chip (shared lectures always stay included).
+  const activeRows = useMemo(() => {
+    if (activeSectionFilter === 'all') return rows
+    return rows.filter(
+      (row) =>
+        !row.section_tag ||
+        row.section_tag.toUpperCase() === activeSectionFilter.toUpperCase(),
+    )
+  }, [activeSectionFilter, rows])
+
+  const hiddenBySectionCount = rows.length - activeRows.length
+
   const diff = useMemo(() => {
-    const incoming = toIncomingDiffSlots(rows, subjectById)
+    const incoming = toIncomingDiffSlots(activeRows, subjectById)
     return computeTimetableDiff(existingSlots, incoming, subjectLabelById)
-  }, [existingSlots, rows, subjectById, subjectLabelById])
+  }, [activeRows, existingSlots, subjectById, subjectLabelById])
 
   const newSubjectsPreview = useMemo(
-    () => getNewSubjectsPreview(rows, existingSubjects.length),
-    [existingSubjects.length, rows],
+    () => getNewSubjectsPreview(activeRows, existingSubjects.length),
+    [activeRows, existingSubjects.length],
   )
 
   async function processFile(file: File) {
@@ -183,6 +217,15 @@ export function TimetableImportModal({
     setImportId(importRow.id)
     setProcessingLabel('Extracting weekly classes with AI...')
 
+    try {
+      const trimmedSection = sectionInput.trim()
+      if (trimmedSection) {
+        window.localStorage.setItem(SECTION_STORAGE_KEY, trimmedSection)
+      }
+    } catch {
+      // Ignore storage errors in restricted browsing contexts.
+    }
+
     const { data: fnData, error: fnError } = await supabase.functions.invoke<{
       import_id?: string
       slots?: ExtractedTimetableSlot[]
@@ -192,6 +235,8 @@ export function TimetableImportModal({
         import_id: importRow.id,
         file_path: filePath,
         mime_type: file.type,
+        section: sectionInput.trim() || undefined,
+        electives: electivesInput.trim() || undefined,
       },
     })
 
@@ -272,6 +317,7 @@ export function TimetableImportModal({
     })
 
     setRows(reviewed)
+    setActiveSectionFilter('all')
     setStep('review')
   }
 
@@ -306,13 +352,13 @@ export function TimetableImportModal({
   function proceedToDiff() {
     setErrorMessage(null)
 
-    if (rows.length === 0) {
-      setErrorMessage('Add at least one class row before continuing.')
+    if (activeRows.length === 0) {
+      setErrorMessage('Add or include at least one class row before continuing.')
       return
     }
 
-    for (let i = 0; i < rows.length; i += 1) {
-      const r = rows[i]
+    for (let i = 0; i < activeRows.length; i += 1) {
+      const r = activeRows[i]
       if (r.mappedSubjectId === '__new__' && (!r.subject_name.trim() || !r.short_code.trim())) {
         setErrorMessage(`Row ${i + 1}: enter both a subject name and short code (or map to an existing subject).`)
         return
@@ -341,7 +387,7 @@ export function TimetableImportModal({
       activeSemester,
       existingSlots,
       existingSubjects,
-      reviewedRows: rows,
+      reviewedRows: activeRows,
     })
 
     setIsApplying(false)
@@ -480,9 +526,40 @@ export function TimetableImportModal({
               )}
             </div>
 
+            {/* Optional Section & Elective Filters */}
+            <div className="grid gap-3 rounded-md border border-border bg-muted/20 p-3 sm:grid-cols-2">
+              <div className="space-y-1">
+                <Label htmlFor="import-section" className="text-xs">
+                  Your Section (optional)
+                </Label>
+                <Input
+                  id="import-section"
+                  placeholder="e.g. A, Section A, or blank for all"
+                  value={sectionInput}
+                  onChange={(e) => setSectionInput(e.target.value)}
+                  disabled={isProcessing}
+                  className="h-8 bg-background text-xs"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <Label htmlFor="import-electives" className="text-xs">
+                  Your Elective(s) (optional)
+                </Label>
+                <Input
+                  id="import-electives"
+                  placeholder="e.g. Entrepreneurship, MC24105"
+                  value={electivesInput}
+                  onChange={(e) => setElectivesInput(e.target.value)}
+                  disabled={isProcessing}
+                  className="h-8 bg-background text-xs"
+                />
+              </div>
+            </div>
+
             <p className="text-[11px] leading-relaxed text-muted-foreground">
-              Tip: Clear, well-lit photos or exported PDFs give the best extraction accuracy. You
-              will review and edit every row on the next screen before anything changes.
+              Tip: Use a clear PNG, JPG, or WEBP screenshot for best extraction accuracy. Add your
+              section or elective above to skip other sections and &ldquo;Any One&rdquo; options automatically.
             </p>
           </div>
         )}
@@ -492,8 +569,16 @@ export function TimetableImportModal({
           <div className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <p className="text-xs text-muted-foreground">
-                <strong className="tabular-nums text-foreground">{rows.length}</strong> extracted
-                slot{rows.length === 1 ? '' : 's'}. Review times, types, and subject mappings.
+                Showing <strong className="tabular-nums text-foreground">{activeRows.length}</strong>{' '}
+                of <strong className="tabular-nums text-foreground">{rows.length}</strong> slot
+                {rows.length === 1 ? '' : 's'}
+                {hiddenBySectionCount > 0 && (
+                  <span>
+                    {' '}
+                    ({hiddenBySectionCount} from other section
+                    {hiddenBySectionCount === 1 ? '' : 's'} hidden)
+                  </span>
+                )}
               </p>
               <Button type="button" variant="outline" size="sm" onClick={addBlankRow}>
                 <Plus className="h-3.5 w-3.5" />
@@ -501,12 +586,73 @@ export function TimetableImportModal({
               </Button>
             </div>
 
-            <div className="max-h-[52vh] space-y-2.5 overflow-y-auto pr-1">
-              {rows.map((row) => (
+            {/* Dynamic Section Filter Chips */}
+            {detectedSections.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5 rounded-md border border-border bg-muted/20 px-3 py-2">
+                <span className="mr-1 text-[11px] font-medium text-muted-foreground">
+                  Filter section:
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setActiveSectionFilter('all')}
+                  className={cn(
+                    'rounded-md border px-2.5 py-0.5 text-[11px] font-medium transition-colors cursor-pointer',
+                    activeSectionFilter === 'all'
+                      ? 'border-primary/40 bg-primary/10 text-primary'
+                      : 'border-border bg-background text-muted-foreground hover:text-foreground',
+                  )}
+                >
+                  All
+                </button>
+                {detectedSections.map((sec) => (
+                  <button
+                    key={sec}
+                    type="button"
+                    onClick={() => setActiveSectionFilter(sec)}
+                    className={cn(
+                      'rounded-md border px-2.5 py-0.5 text-[11px] font-medium transition-colors cursor-pointer',
+                      activeSectionFilter === sec
+                        ? 'border-primary/40 bg-primary/10 text-primary'
+                        : 'border-border bg-background text-muted-foreground hover:text-foreground',
+                    )}
+                  >
+                    Section {sec}
+                  </button>
+                ))}
+                {activeSectionFilter !== 'all' && (
+                  <span className="ml-1 text-[10px] text-muted-foreground">
+                    Shared lectures stay included.
+                  </span>
+                )}
+              </div>
+            )}
+
+            <div className="max-h-[50vh] space-y-2.5 overflow-y-auto pr-1">
+              {activeRows.map((row) => (
                 <div
                   key={row.localId}
-                  className="grid gap-2.5 rounded-md border border-border bg-muted/15 p-3 sm:grid-cols-12 sm:items-end"
+                  className={cn(
+                    'grid gap-2.5 rounded-md border p-3 sm:grid-cols-12 sm:items-end',
+                    row.is_elective
+                      ? 'border-amber-200 bg-amber-50/40'
+                      : 'border-border bg-muted/15',
+                  )}
                 >
+                  {/* Row Tags (Section / Elective Option) */}
+                  {(row.section_tag || row.is_elective) && (
+                    <div className="flex flex-wrap items-center gap-1.5 sm:col-span-12">
+                      {row.section_tag && (
+                        <Badge variant="outline" className="text-[10px]">
+                          Section {row.section_tag}
+                        </Badge>
+                      )}
+                      {row.is_elective && (
+                        <Badge variant="warning" className="text-[10px]">
+                          Elective option — keep yours, delete others
+                        </Badge>
+                      )}
+                    </div>
+                  )}
                   {/* Mapping */}
                   <div className="space-y-1 sm:col-span-3">
                     <label className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
