@@ -1,18 +1,21 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
   AlertCircle,
   BookOpen,
   CalendarOff,
+  CheckCheck,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
   Loader2,
   Plus,
   RefreshCw,
+  RotateCcw,
   Table2,
 } from 'lucide-react'
 import { useAuth } from '@/features/auth/AuthContext'
+import { usePendingCount } from '@/features/calendar/PendingCountContext'
 import { useSemesters } from '@/features/semesters/SemesterContext'
 import { SemesterEmptyState } from '@/features/semesters/SemesterEmptyState'
 import { useCalendarData } from '@/features/calendar/useCalendarData'
@@ -27,8 +30,10 @@ import {
   cancelEntireDay,
   cancelSingleSession,
   createExtraClass,
+  markSessionsPresentBatch,
   rescheduleSession,
   restoreEntireDay,
+  restoreSessionsToPendingBatch,
   restoreSingleSession,
   type ExtraClassInput,
   type RescheduleTargetInput,
@@ -55,6 +60,7 @@ const WEEKEND_OPTIONS: ReadonlyArray<{ value: WeekendViewMode; label: string }> 
 
 export function CalendarPage() {
   const { user } = useAuth()
+  const { notifyScheduleChanged } = usePendingCount()
   const { activeSemester, isLoading: loadingSemesters } = useSemesters()
 
   const todayIso = getTodayIsoDate()
@@ -69,7 +75,18 @@ export function CalendarPage() {
   const [extraModalOpen, setExtraModalOpen] = useState(false)
   const [extraDefaultDate, setExtraDefaultDate] = useState<string | undefined>(undefined)
   const [exceptionBusy, setExceptionBusy] = useState(false)
+  const [markingAllToday, setMarkingAllToday] = useState(false)
+  const [undoTodayIds, setUndoTodayIds] = useState<string[] | null>(null)
+  const undoTimerRef = useRef<number | null>(null)
   const [feedback, setFeedback] = useState<{ kind: 'success' | 'error'; text: string } | null>(null)
+
+  useEffect(() => {
+    return () => {
+      if (undoTimerRef.current !== null) {
+        window.clearTimeout(undoTimerRef.current)
+      }
+    }
+  }, [])
 
   const {
     weekEndIso,
@@ -236,6 +253,67 @@ export function CalendarPage() {
     return { error: null }
   }
 
+  // Today's unlogged classes (only shown when today is a teaching day, not a holiday/exam block).
+  const todayPendingSessions = useMemo(() => {
+    if (dayCancellationByDate.has(todayIso)) return []
+    return weekSessions.filter((s) => s.session_date === todayIso && s.status === 'pending')
+  }, [dayCancellationByDate, todayIso, weekSessions])
+
+  async function handleMarkAllPresentToday() {
+    if (!user || todayPendingSessions.length === 0) return
+    const ids = todayPendingSessions.map((s) => s.id)
+    setMarkingAllToday(true)
+    setFeedback(null)
+
+    const result = await markSessionsPresentBatch(user.id, ids)
+    setMarkingAllToday(false)
+
+    if (result.error) {
+      setFeedback({ kind: 'error', text: result.error })
+      return
+    }
+
+    await refresh()
+    notifyScheduleChanged()
+    setUndoTodayIds(ids)
+    setFeedback({
+      kind: 'success',
+      text: `Marked ${ids.length} class${ids.length === 1 ? '' : 'es'} present today.`,
+    })
+
+    if (undoTimerRef.current !== null) {
+      window.clearTimeout(undoTimerRef.current)
+    }
+    undoTimerRef.current = window.setTimeout(() => {
+      setUndoTodayIds(null)
+    }, 5000)
+  }
+
+  async function handleUndoMarkAllToday() {
+    if (!user || !undoTodayIds || undoTodayIds.length === 0) return
+    if (undoTimerRef.current !== null) {
+      window.clearTimeout(undoTimerRef.current)
+      undoTimerRef.current = null
+    }
+    const idsToUndo = undoTodayIds
+    setUndoTodayIds(null)
+    setMarkingAllToday(true)
+
+    const result = await restoreSessionsToPendingBatch(user.id, idsToUndo)
+    setMarkingAllToday(false)
+
+    if (result.error) {
+      setFeedback({ kind: 'error', text: result.error })
+      return
+    }
+
+    await refresh()
+    notifyScheduleChanged()
+    if (result.message) {
+      setFeedback({ kind: 'success', text: result.message })
+    }
+  }
+
   function openExtraClass(dateIso?: string) {
     setExtraDefaultDate(dateIso ?? mobileSelectedDate)
     setExtraModalOpen(true)
@@ -389,14 +467,54 @@ export function CalendarPage() {
             )}
             <span>{feedback.text}</span>
           </div>
-          <button
+          <div className="flex items-center gap-2 shrink-0">
+            {undoTodayIds && undoTodayIds.length > 0 && feedback.kind === 'success' && (
+              <button
+                type="button"
+                onClick={() => void handleUndoMarkAllToday()}
+                className="inline-flex items-center gap-1 rounded border border-emerald-300 bg-background/80 px-2 py-0.5 text-[11px] font-semibold text-emerald-800 hover:bg-background dark:border-emerald-700 dark:text-emerald-200 cursor-pointer"
+              >
+                <RotateCcw className="h-3 w-3" />
+                Undo
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                setFeedback(null)
+                setUndoTodayIds(null)
+              }}
+              className="shrink-0 text-current opacity-60 hover:opacity-100 cursor-pointer"
+              aria-label="Dismiss message"
+            >
+              ✕
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* One-Tap "Mark All Present Today" Bar (only when today is a teaching day with unlogged classes) */}
+      {todayPendingSessions.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-200 bg-emerald-50/60 px-3.5 py-2.5 dark:border-emerald-900 dark:bg-emerald-950/40">
+          <p className="text-xs text-emerald-950 dark:text-emerald-200">
+            <strong className="font-semibold tabular-nums">{todayPendingSessions.length}</strong>{' '}
+            unlogged class{todayPendingSessions.length === 1 ? '' : 'es'} scheduled today. Absent
+            or cancelled classes stay untouched.
+          </p>
+          <Button
             type="button"
-            onClick={() => setFeedback(null)}
-            className="shrink-0 text-current opacity-60 hover:opacity-100 cursor-pointer"
-            aria-label="Dismiss message"
+            size="sm"
+            disabled={markingAllToday}
+            onClick={() => void handleMarkAllPresentToday()}
+            className="h-8 bg-emerald-600 text-white hover:bg-emerald-700"
           >
-            ✕
-          </button>
+            {markingAllToday ? (
+              <Loader2 className="animate-spin" />
+            ) : (
+              <CheckCheck className="h-3.5 w-3.5" />
+            )}
+            Mark All Present Today
+          </Button>
         </div>
       )}
 

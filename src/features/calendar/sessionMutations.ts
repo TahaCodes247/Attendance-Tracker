@@ -298,3 +298,55 @@ export async function createExtraClass(
     message: `Extra class added on ${formatDateShort(input.session_date)}.`,
   }
 }
+
+/**
+ * Batch-marks a list of currently `pending` sessions as `present`.
+ * Leaves any already-marked `absent`, `cancelled`, or `rescheduled` classes untouched.
+ */
+export async function markSessionsPresentBatch(
+  userId: string,
+  sessionIds: string[],
+): Promise<MutationResult> {
+  if (!supabase) return { error: 'Supabase is not configured.' }
+  if (sessionIds.length === 0) return { error: null }
+
+  const { error } = await supabase
+    .from('class_sessions')
+    .update({
+      status: 'present',
+      marked_at: new Date().toISOString(),
+    })
+    .eq('user_id', userId)
+    .in('id', sessionIds)
+    .eq('status', 'pending')
+
+  if (error) return { error: error.message }
+  return {
+    error: null,
+    message: `Marked ${sessionIds.length} class${sessionIds.length === 1 ? '' : 'es'} present today.`,
+  }
+}
+
+/** Undoes a batch "Mark All Present Today" by resetting only those exact session IDs back to `pending`. */
+export async function restoreSessionsToPendingBatch(
+  userId: string,
+  sessionIds: string[],
+): Promise<MutationResult> {
+  if (!supabase) return { error: 'Supabase is not configured.' }
+  if (sessionIds.length === 0) return { error: null }
+
+  const { error } = await supabase
+    .from('class_sessions')
+    .update({
+      status: 'pending',
+      marked_at: null,
+    })
+    .eq('user_id', userId)
+    .in('id', sessionIds)
+
+  if (error) return { error: error.message }
+  return {
+    error: null,
+    message: `Undid batch mark — ${sessionIds.length} class${sessionIds.length === 1 ? '' : 'es'} reset to pending.`,
+  }
+}

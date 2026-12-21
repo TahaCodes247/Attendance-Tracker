@@ -539,12 +539,13 @@ export function TimetablePage() {
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h2 className="text-base font-semibold tracking-tight text-foreground">
-            Weekly timetable builder
+            Master semester timetable
           </h2>
           <p className="text-xs text-muted-foreground">
-            {activeSemester.name} · {slots.length} weekly slot{slots.length === 1 ? '' : 's'} ·{' '}
-            {periodRows.length} period{periodRows.length === 1 ? '' : 's'}. Calendar auto-syncs
-            from {activeSemester.start_date}.
+            {activeSemester.name} ({activeSemester.start_date} – {activeSemester.end_date}) ·
+            Build this grid once — applies across the entire semester automatically ({slots.length}{' '}
+            slot{slots.length === 1 ? '' : 's'}, {periodRows.length} period
+            {periodRows.length === 1 ? '' : 's'}).
           </p>
         </div>
 

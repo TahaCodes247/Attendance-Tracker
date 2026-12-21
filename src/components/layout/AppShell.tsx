@@ -1,9 +1,10 @@
 import { useMemo } from 'react'
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
-import { CalendarDays, Clock, LogOut, User as UserIcon } from 'lucide-react'
+import { Bell, CalendarDays, Clock, LogOut, User as UserIcon, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { useAuth } from '@/features/auth/AuthContext'
 import { usePendingCount } from '@/features/calendar/PendingCountContext'
+import { useDailyReminder } from '@/features/notifications/useDailyReminder'
 import { SemesterSwitcher } from '@/features/semesters/SemesterSwitcher'
 import { SemesterManagerDialog } from '@/features/semesters/SemesterManagerDialog'
 import { ThemeToggle } from '@/components/layout/ThemeToggle'
@@ -41,6 +42,10 @@ export function AppShell({ isPreview = false }: AppShellProps) {
   const navigate = useNavigate()
 
   const basePath = isPreview ? '/preview' : ''
+
+  const { shouldShowBanner, todayUnloggedCount, dismissBanner } = useDailyReminder(() =>
+    navigate(`${basePath}/pending`),
+  )
 
   const resolvedNavItems = useMemo(
     () =>
@@ -243,6 +248,33 @@ export function AppShell({ isPreview = false }: AppShellProps) {
             </div>
           </div>
         </header>
+
+        {/* Subtle End-of-Day In-App Reminder Banner */}
+        {!isPreview && shouldShowBanner && todayUnloggedCount > 0 && (
+          <div className="border-b border-amber-200 bg-amber-50 px-4 py-2 dark:border-amber-800 dark:bg-amber-950/60 md:px-6">
+            <div className="mx-auto flex max-w-7xl items-center justify-between gap-2 text-xs text-amber-950 dark:text-amber-200">
+              <button
+                type="button"
+                onClick={() => navigate('/pending')}
+                className="flex min-w-0 flex-1 items-center gap-2 text-left hover:underline cursor-pointer"
+              >
+                <Bell className="h-3.5 w-3.5 shrink-0 text-amber-700 dark:text-amber-300" />
+                <span className="truncate">
+                  You have <strong>{todayUnloggedCount}</strong> unlogged class
+                  {todayUnloggedCount === 1 ? '' : 'es'} today — tap to mark attendance.
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={dismissBanner}
+                aria-label="Dismiss reminder"
+                className="rounded p-0.5 text-amber-800 hover:bg-amber-200/60 dark:text-amber-200 dark:hover:bg-amber-900/60 cursor-pointer"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* Page Content */}
         <main className="flex-1 overflow-y-auto px-4 py-5 pb-20 md:px-6 md:pb-6">

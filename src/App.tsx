@@ -10,6 +10,7 @@ import { PendingPage } from '@/features/pending/PendingPage'
 import { AnalyticsPage } from '@/features/analytics/AnalyticsPage'
 import { SubjectsPage } from '@/features/subjects/SubjectsPage'
 import { TimetablePage } from '@/features/timetable/TimetablePage'
+import { SettingsPage } from '@/features/notifications/SettingsPage'
 import { AppShell } from '@/components/layout/AppShell'
 import { NAV_ITEMS } from '@/components/layout/navigation'
 import { OverviewPage } from '@/pages/OverviewPage'
@@ -22,7 +23,8 @@ const futurePhaseRoutes = NAV_ITEMS.filter(
     item.to !== '/pending' &&
     item.to !== '/analytics' &&
     item.to !== '/subjects' &&
-    item.to !== '/timetable',
+    item.to !== '/timetable' &&
+    item.to !== '/settings',
 )
 
 const previewPlaceholderRoutes = NAV_ITEMS.filter((item) => item.to !== '/')
@@ -64,6 +66,7 @@ export default function App() {
                   <Route path="analytics" element={<AnalyticsPage />} />
                   <Route path="subjects" element={<SubjectsPage />} />
                   <Route path="timetable" element={<TimetablePage />} />
+                  <Route path="settings" element={<SettingsPage />} />
                   {futurePhaseRoutes.map((item) => (
                     <Route
                       key={item.to}

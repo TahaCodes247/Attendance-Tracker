@@ -62,7 +62,7 @@ export const NAV_ITEMS: NavItem[] = [
     icon: Table2,
     showOnMobile: false,
     phase: 'Phase 2',
-    description: 'Drag-and-drop weekly timetable builder using your subject cards.',
+    description: 'Single master semester timetable builder using draggable subject cards.',
   },
   {
     to: '/settings',

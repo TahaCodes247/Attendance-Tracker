@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
   AlertCircle,
@@ -6,10 +6,12 @@ import {
   CalendarArrowUp,
   CalendarDays,
   Check,
+  CheckCheck,
   CheckCircle2,
   Loader2,
   MapPin,
   RefreshCw,
+  RotateCcw,
   X,
 } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
@@ -20,7 +22,9 @@ import { usePendingCount } from '@/features/calendar/PendingCountContext'
 import { RescheduleDialog } from '@/features/calendar/RescheduleDialog'
 import {
   cancelSingleSession,
+  markSessionsPresentBatch,
   rescheduleSession,
+  restoreSessionsToPendingBatch,
   type RescheduleTargetInput,
 } from '@/features/calendar/sessionMutations'
 import { ensureSessionsForRange } from '@/lib/attendance/sessionGenerator'
@@ -44,12 +48,16 @@ interface PendingGroup {
 export function PendingPage() {
   const { user } = useAuth()
   const { activeSemester, isLoading: loadingSemesters } = useSemesters()
-  const { refreshPendingCount } = usePendingCount()
+  const { refreshPendingCount, notifyScheduleChanged } = usePendingCount()
 
   const todayIso = getTodayIsoDate()
   const yesterdayIso = addDaysIso(todayIso, -1)
 
   const [sessions, setSessions] = useState<CalendarSession[]>([])
+  const [isTodayHoliday, setIsTodayHoliday] = useState(false)
+  const [markingAllToday, setMarkingAllToday] = useState(false)
+  const [undoTodayIds, setUndoTodayIds] = useState<string[] | null>(null)
+  const undoTimerRef = useRef<number | null>(null)
   const [isLoading, setIsLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [busyId, setBusyId] = useState<string | null>(null)
@@ -74,30 +82,38 @@ export function PendingPage() {
     // Ensure past scheduled sessions exist up through today even for unvisited weeks.
     await ensureSessionsForRange(activeSemester, activeSemester.start_date, todayIso)
 
-    const { data, error: fetchError } = await supabase
-      .from('class_sessions')
-      .select(
-        `
-        *,
-        subject:subjects (
-          id,
-          name,
-          short_code,
-          subject_type,
-          color_hex,
-          min_attendance_pct,
-          default_room,
-          default_weight,
-          is_archived
+    const [{ data, error: fetchError }, holidayCheck] = await Promise.all([
+      supabase
+        .from('class_sessions')
+        .select(
+          `
+          *,
+          subject:subjects (
+            id,
+            name,
+            short_code,
+            subject_type,
+            color_hex,
+            min_attendance_pct,
+            default_room,
+            default_weight,
+            is_archived
+          )
+        `,
         )
-      `,
-      )
-      .eq('user_id', user.id)
-      .eq('semester_id', semesterId)
-      .eq('status', 'pending')
-      .lte('session_date', todayIso)
-      .order('session_date', { ascending: false })
-      .order('start_time', { ascending: true })
+        .eq('user_id', user.id)
+        .eq('semester_id', semesterId)
+        .eq('status', 'pending')
+        .lte('session_date', todayIso)
+        .order('session_date', { ascending: false })
+        .order('start_time', { ascending: true }),
+      supabase
+        .from('day_cancellations')
+        .select('id', { count: 'exact', head: true })
+        .eq('user_id', user.id)
+        .eq('semester_id', semesterId)
+        .eq('cancel_date', todayIso),
+    ])
 
     if (fetchError) {
       setError(fetchError.message)
@@ -109,6 +125,7 @@ export function PendingPage() {
       (row): row is CalendarSession => row.subject !== null,
     )
 
+    setIsTodayHoliday((holidayCheck.count ?? 0) > 0)
     setSessions(joined)
     setIsLoading(false)
     void refreshPendingCount()
@@ -118,6 +135,69 @@ export function PendingPage() {
     setSessions([])
     void loadPending()
   }, [loadPending])
+
+  useEffect(() => {
+    return () => {
+      if (undoTimerRef.current !== null) {
+        window.clearTimeout(undoTimerRef.current)
+      }
+    }
+  }, [])
+
+  async function handleMarkAllPresentToday(todaySessions: CalendarSession[]) {
+    if (!user || todaySessions.length === 0) return
+    const ids = todaySessions.map((s) => s.id)
+    setMarkingAllToday(true)
+    setFeedback(null)
+
+    const result = await markSessionsPresentBatch(user.id, ids)
+    setMarkingAllToday(false)
+
+    if (result.error) {
+      setFeedback({ kind: 'error', text: result.error })
+      return
+    }
+
+    const idSet = new Set(ids)
+    setSessions((prev) => prev.filter((item) => !idSet.has(item.id)))
+    notifyScheduleChanged()
+    setUndoTodayIds(ids)
+    setFeedback({
+      kind: 'success',
+      text: `Marked ${ids.length} class${ids.length === 1 ? '' : 'es'} present today.`,
+    })
+
+    if (undoTimerRef.current !== null) {
+      window.clearTimeout(undoTimerRef.current)
+    }
+    undoTimerRef.current = window.setTimeout(() => {
+      setUndoTodayIds(null)
+    }, 5000)
+  }
+
+  async function handleUndoMarkAllToday() {
+    if (!user || !undoTodayIds || undoTodayIds.length === 0) return
+    if (undoTimerRef.current !== null) {
+      window.clearTimeout(undoTimerRef.current)
+      undoTimerRef.current = null
+    }
+    const ids = undoTodayIds
+    setUndoTodayIds(null)
+    setMarkingAllToday(true)
+    const result = await restoreSessionsToPendingBatch(user.id, ids)
+    setMarkingAllToday(false)
+
+    if (result.error) {
+      setFeedback({ kind: 'error', text: result.error })
+      return
+    }
+
+    await loadPending()
+    notifyScheduleChanged()
+    if (result.message) {
+      setFeedback({ kind: 'success', text: result.message })
+    }
+  }
 
   const summary = useMemo(() => calculateRemainingPendingWeight(sessions), [sessions])
 
@@ -259,14 +339,29 @@ export function PendingPage() {
             )}
             <span>{feedback.text}</span>
           </div>
-          <button
-            type="button"
-            onClick={() => setFeedback(null)}
-            className="shrink-0 opacity-60 hover:opacity-100 cursor-pointer"
-            aria-label="Dismiss"
-          >
-            ✕
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            {undoTodayIds && undoTodayIds.length > 0 && feedback.kind === 'success' && (
+              <button
+                type="button"
+                onClick={() => void handleUndoMarkAllToday()}
+                className="inline-flex items-center gap-1 rounded border border-emerald-300 bg-background/80 px-2 py-0.5 text-[11px] font-semibold text-emerald-800 hover:bg-background dark:border-emerald-700 dark:text-emerald-200 cursor-pointer"
+              >
+                <RotateCcw className="h-3 w-3" />
+                Undo
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                setFeedback(null)
+                setUndoTodayIds(null)
+              }}
+              className="shrink-0 opacity-60 hover:opacity-100 cursor-pointer"
+              aria-label="Dismiss"
+            >
+              ✕
+            </button>
+          </div>
         </div>
       )}
 
@@ -309,13 +404,32 @@ export function PendingPage() {
         <div className="space-y-6">
           {groups.map((group) => (
             <section key={group.label} className="space-y-2.5">
-              <div className="flex items-center gap-2 px-0.5">
-                <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                  {group.label}
-                </h3>
-                <span className="rounded bg-muted px-1.5 py-0.5 text-[11px] font-medium tabular-nums text-foreground">
-                  {group.sessions.length}
-                </span>
+              <div className="flex flex-wrap items-center justify-between gap-2 px-0.5">
+                <div className="flex items-center gap-2">
+                  <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                    {group.label}
+                  </h3>
+                  <span className="rounded bg-muted px-1.5 py-0.5 text-[11px] font-medium tabular-nums text-foreground">
+                    {group.sessions.length}
+                  </span>
+                </div>
+
+                {group.label === 'Today' && !isTodayHoliday && group.sessions.length > 0 && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    disabled={markingAllToday}
+                    onClick={() => void handleMarkAllPresentToday(group.sessions)}
+                    className="h-8 bg-emerald-600 text-white hover:bg-emerald-700"
+                  >
+                    {markingAllToday ? (
+                      <Loader2 className="animate-spin" />
+                    ) : (
+                      <CheckCheck className="h-3.5 w-3.5" />
+                    )}
+                    Mark All Present Today
+                  </Button>
+                )}
               </div>
 
               <div className="divide-y divide-border rounded-lg border border-border bg-background">
