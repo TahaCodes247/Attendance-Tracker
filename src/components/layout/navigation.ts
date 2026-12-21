@@ -61,8 +61,8 @@ export const NAV_ITEMS: NavItem[] = [
     shortLabel: 'Timetable',
     icon: Table2,
     showOnMobile: false,
-    phase: 'Phase 2 / 6',
-    description: 'Weekly class blueprint with manual editing and PDF/image import review.',
+    phase: 'Phase 2',
+    description: 'Drag-and-drop weekly timetable builder using your subject cards.',
   },
   {
     to: '/settings',

@@ -1,41 +1,47 @@
-import { useMemo, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { useEffect, useMemo, useState, type DragEvent } from 'react'
 import {
   AlertCircle,
-  BookOpen,
   CalendarOff,
   CheckCircle2,
-  FileUp,
   Loader2,
-  MapPin,
-  Pencil,
-  Plus,
   RefreshCw,
-  Trash2,
 } from 'lucide-react'
 import { useSemesters } from '@/features/semesters/SemesterContext'
 import { SemesterEmptyState } from '@/features/semesters/SemesterEmptyState'
 import { useSubjects } from '@/features/subjects/useSubjects'
 import { useTimetable } from '@/features/timetable/useTimetable'
-import { TimetableSlotDialog } from '@/features/timetable/TimetableSlotDialog'
-import { TimetableImportModal } from '@/features/timetable-import/TimetableImportModal'
+import { SubjectBank } from '@/features/timetable/SubjectBank'
+import { WeeklyBuilderGrid } from '@/features/timetable/WeeklyBuilderGrid'
+import { QuickSlotEditDialog } from '@/features/timetable/QuickSlotEditDialog'
+import {
+  buildPeriodRows,
+  computeSlotRowSpan,
+  getEndTimeForSpan,
+  type PeriodRow,
+} from '@/features/timetable/timetablePeriods'
 import { NonTeachingDatesDialog } from '@/features/calendar/NonTeachingDatesDialog'
 import { Button } from '@/components/ui/button'
-import { Badge } from '@/components/ui/badge'
+import { getTodayIsoDate, stripSeconds } from '@/lib/dates'
 import { cn } from '@/lib/utils'
-import { formatTime12h } from '@/lib/dates'
 import {
   DAY_OF_WEEK_OPTIONS,
   type Subject,
+  type SubjectInput,
   type TimetableSlot,
   type TimetableSlotInput,
 } from '@/types/domain'
 
+function getCustomPeriodsKey(semesterId: string): string {
+  return `smart_attendance_periods_${semesterId}`
+}
+
 export function TimetablePage() {
   const { activeSemester, isLoading: loadingSemesters } = useSemesters()
-  const { subjects, isLoading: loadingSubjects, refreshSubjects } = useSubjects(
-    activeSemester?.id ?? null,
-  )
+  const {
+    subjects,
+    isLoading: loadingSubjects,
+    createSubject,
+  } = useSubjects(activeSemester?.id ?? null)
   const {
     slots,
     markedCountBySlot,
@@ -48,15 +54,40 @@ export function TimetablePage() {
     syncAllSessions,
   } = useTimetable(activeSemester)
 
+  const [showSaturdayManual, setShowSaturdayManual] = useState(false)
   const [showSundayManual, setShowSundayManual] = useState(false)
   const [holidaysOpen, setHolidaysOpen] = useState(false)
-  const [importOpen, setImportOpen] = useState(false)
-  const [dialogOpen, setDialogOpen] = useState(false)
-  const [defaultDay, setDefaultDay] = useState(1)
+  const [armedSubjectId, setArmedSubjectId] = useState<string | null>(null)
   const [editingSlot, setEditingSlot] = useState<TimetableSlot | null>(null)
-  const [busyId, setBusyId] = useState<string | null>(null)
+  const [busySlotId, setBusySlotId] = useState<string | null>(null)
   const [isSyncing, setIsSyncing] = useState(false)
+  const [customPeriods, setCustomPeriods] = useState<PeriodRow[]>([])
   const [feedback, setFeedback] = useState<{ kind: 'success' | 'error'; text: string } | null>(null)
+
+  const semesterId = activeSemester?.id ?? null
+
+  useEffect(() => {
+    if (!semesterId) {
+      setCustomPeriods([])
+      return
+    }
+    try {
+      const saved = window.localStorage.getItem(getCustomPeriodsKey(semesterId))
+      setCustomPeriods(saved ? (JSON.parse(saved) as PeriodRow[]) : [])
+    } catch {
+      setCustomPeriods([])
+    }
+  }, [semesterId])
+
+  function saveCustomPeriods(next: PeriodRow[]) {
+    setCustomPeriods(next)
+    if (!semesterId) return
+    try {
+      window.localStorage.setItem(getCustomPeriodsKey(semesterId), JSON.stringify(next))
+    } catch {
+      // Ignore storage errors in restricted browsing contexts.
+    }
+  }
 
   const activeSubjects = useMemo(
     () => subjects.filter((s) => !s.is_archived),
@@ -65,31 +96,26 @@ export function TimetablePage() {
 
   const subjectById = useMemo(() => {
     const map = new Map<string, Subject>()
-    for (const s of subjects) {
-      map.set(s.id, s)
-    }
+    for (const s of subjects) map.set(s.id, s)
     return map
   }, [subjects])
 
-  const hasSundaySlot = useMemo(() => slots.some((slot) => slot.day_of_week === 7), [slots])
-  const showSunday = showSundayManual || hasSundaySlot
-
-  const visibleDays = useMemo(
-    () => (showSunday ? DAY_OF_WEEK_OPTIONS : DAY_OF_WEEK_OPTIONS.slice(0, 6)),
-    [showSunday],
+  const periodRows = useMemo(
+    () => buildPeriodRows(customPeriods, slots),
+    [customPeriods, slots],
   )
 
-  const slotsByDay = useMemo(() => {
-    const grouped = new Map<number, TimetableSlot[]>()
-    for (const day of DAY_OF_WEEK_OPTIONS) {
-      grouped.set(day.value, [])
-    }
-    for (const slot of slots) {
-      const list = grouped.get(slot.day_of_week)
-      if (list) list.push(slot)
-    }
-    return grouped
-  }, [slots])
+  const hasSaturdaySlot = useMemo(() => slots.some((s) => s.day_of_week === 6), [slots])
+  const hasSundaySlot = useMemo(() => slots.some((s) => s.day_of_week === 7), [slots])
+  const showSaturday = showSaturdayManual || hasSaturdaySlot
+  const showSunday = showSundayManual || hasSundaySlot
+
+  const visibleDays = useMemo(() => {
+    const days = [...DAY_OF_WEEK_OPTIONS.slice(0, 5)]
+    if (showSaturday) days.push(DAY_OF_WEEK_OPTIONS[5])
+    if (showSunday) days.push(DAY_OF_WEEK_OPTIONS[6])
+    return days
+  }, [showSaturday, showSunday])
 
   if (loadingSemesters) {
     return (
@@ -102,88 +128,149 @@ export function TimetablePage() {
 
   if (!activeSemester) {
     return (
-      <SemesterEmptyState description="Create a semester before building your weekly timetable blueprint." />
+      <SemesterEmptyState description="Create a semester before building your weekly timetable." />
     )
   }
 
-  if (!loadingSubjects && activeSubjects.length === 0) {
-    return (
-      <>
-        <div className="flex min-h-[280px] flex-col items-center justify-center rounded-lg border border-dashed border-border bg-background px-6 py-12 text-center">
-          <div className="mb-3 flex h-10 w-10 items-center justify-center rounded-lg border border-border bg-muted/40">
-            <BookOpen className="h-5 w-5 text-muted-foreground" strokeWidth={1.75} />
-          </div>
-          <h2 className="text-sm font-medium text-foreground">Set up your subjects or import a timetable</h2>
-          <p className="mt-1 max-w-md text-xs leading-relaxed text-muted-foreground">
-            Create subjects manually in <strong>{activeSemester.name}</strong>, or upload a PDF/image
-            of your timetable to review and auto-create them together.
-          </p>
-          <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
-            <Button type="button" size="sm" onClick={() => setImportOpen(true)}>
-              <FileUp />
-              Import from PDF / Image
-            </Button>
-            <Button asChild variant="outline" size="sm">
-              <Link to="/subjects">Go to Subjects</Link>
-            </Button>
-          </div>
-        </div>
-
-        <TimetableImportModal
-          open={importOpen}
-          activeSemester={activeSemester}
-          existingSubjects={subjects}
-          existingSlots={slots}
-          onClose={() => setImportOpen(false)}
-          onApplied={async (message) => {
-            await Promise.all([refreshSubjects(), refreshTimetable()])
-            setFeedback({ kind: 'success', text: message })
-          }}
-        />
-      </>
-    )
-  }
-
-  function openAddForDay(day: number) {
-    setDefaultDay(day)
-    setEditingSlot(null)
-    setFeedback(null)
-    setDialogOpen(true)
-  }
-
-  function openEditSlot(slot: TimetableSlot) {
-    setDefaultDay(slot.day_of_week)
-    setEditingSlot(slot)
-    setFeedback(null)
-    setDialogOpen(true)
-  }
-
-  async function handleSubmit(input: TimetableSlotInput, slotBeingEdited: TimetableSlot | null) {
-    const result = slotBeingEdited
-      ? await updateSlot(slotBeingEdited, input)
-      : await createSlot(input)
-
-    if (result.error) {
-      return { error: result.error }
-    }
-
-    if (result.message) {
-      setFeedback({ kind: 'success', text: result.message })
-    }
+  async function handleQuickCreateSubject(input: SubjectInput) {
+    const result = await createSubject(input)
+    if (result.error) return { error: result.error }
+    setFeedback({
+      kind: 'success',
+      text: `Added ${input.short_code} (${input.name}) to your Subject Bank.`,
+    })
     return { error: null }
   }
 
-  async function handleDelete(slot: TimetableSlot) {
-    setBusyId(slot.id)
+  function handleDragStartSubject(event: DragEvent<HTMLDivElement>, subject: Subject) {
+    event.dataTransfer.setData(
+      'text/plain',
+      JSON.stringify({ kind: 'subject', subjectId: subject.id }),
+    )
+    event.dataTransfer.effectAllowed = 'copy'
+  }
+
+  function handleDragStartSlot(event: DragEvent<HTMLDivElement>, slot: TimetableSlot) {
+    event.dataTransfer.setData(
+      'text/plain',
+      JSON.stringify({ kind: 'slot', slotId: slot.id }),
+    )
+    event.dataTransfer.effectAllowed = 'move'
+  }
+
+  async function handleDropSubject(subjectId: string, dayOfWeek: number, period: PeriodRow) {
+    if (!activeSemester) return
+    const subject = subjectById.get(subjectId)
+    if (!subject) return
+
     setFeedback(null)
-    const result = await removeSlot(slot)
-    setBusyId(null)
+    setArmedSubjectId(null)
+
+    const today = getTodayIsoDate()
+    const effectiveFrom =
+      today > activeSemester.start_date ? today : activeSemester.start_date
+
+    const result = await createSlot({
+      subject_id: subject.id,
+      day_of_week: dayOfWeek,
+      start_time: period.startTime,
+      end_time: period.endTime,
+      room: subject.default_room,
+      weight: subject.default_weight,
+      effective_from: effectiveFrom,
+    })
 
     if (result.error) {
       setFeedback({ kind: 'error', text: result.error })
     } else if (result.message) {
       setFeedback({ kind: 'success', text: result.message })
     }
+  }
+
+  async function handleMoveSlot(slotId: string, targetDay: number, targetPeriod: PeriodRow) {
+    const existing = slots.find((s) => s.id === slotId)
+    if (!existing) return
+
+    const alreadySame =
+      existing.day_of_week === targetDay &&
+      stripSeconds(existing.start_time) === targetPeriod.startTime
+    if (alreadySame) return
+
+    // Preserve multi-period span when moving a 2-hr or 3-hr continuous lab block.
+    const oldRowIdx = periodRows.findIndex(
+      (p) => p.startTime === stripSeconds(existing.start_time),
+    )
+    const span =
+      oldRowIdx !== -1 ? computeSlotRowSpan(existing, periodRows, oldRowIdx) : 1
+    const newRowIdx = periodRows.findIndex((p) => p.startTime === targetPeriod.startTime)
+    const nextEndTime =
+      newRowIdx !== -1 && span > 1
+        ? getEndTimeForSpan(periodRows, newRowIdx, span)
+        : targetPeriod.endTime
+
+    setBusySlotId(existing.id)
+    setFeedback(null)
+    const result = await updateSlot(existing, {
+      subject_id: existing.subject_id,
+      day_of_week: targetDay,
+      start_time: targetPeriod.startTime,
+      end_time: nextEndTime,
+      room: existing.room,
+      weight: existing.weight,
+      effective_from: existing.effective_from,
+    })
+    setBusySlotId(null)
+
+    if (result.error) {
+      setFeedback({ kind: 'error', text: result.error })
+    } else if (result.message) {
+      setFeedback({ kind: 'success', text: result.message })
+    }
+  }
+
+  async function handleSaveSlotEdit(slot: TimetableSlot, input: TimetableSlotInput) {
+    setBusySlotId(slot.id)
+    setFeedback(null)
+    const result = await updateSlot(slot, input)
+    setBusySlotId(null)
+
+    if (result.error) {
+      return { error: result.error }
+    }
+    if (result.message) {
+      setFeedback({ kind: 'success', text: result.message })
+    }
+    return { error: null }
+  }
+
+  async function handleRemoveSlot(slot: TimetableSlot) {
+    setBusySlotId(slot.id)
+    setFeedback(null)
+    const result = await removeSlot(slot)
+    setBusySlotId(null)
+
+    if (result.error) {
+      setFeedback({ kind: 'error', text: result.error })
+      return { error: result.error }
+    }
+    if (result.message) {
+      setFeedback({ kind: 'success', text: result.message })
+    }
+    return { error: null }
+  }
+
+  function handleAddCustomPeriod(startTime: string, endTime: string) {
+    const key = `${startTime}-${endTime}`
+    if (periodRows.some((p) => p.key === key || p.startTime === startTime)) {
+      setFeedback({ kind: 'error', text: `A period starting at ${startTime} already exists.` })
+      return
+    }
+    saveCustomPeriods([...customPeriods, { key, startTime, endTime, isCustom: true }])
+    setFeedback({ kind: 'success', text: `Added time slot ${startTime}–${endTime}.` })
+  }
+
+  function handleRemoveCustomPeriod(key: string) {
+    saveCustomPeriods(customPeriods.filter((p) => p.key !== key))
   }
 
   async function handleSync() {
@@ -203,38 +290,41 @@ export function TimetablePage() {
 
   return (
     <div className="space-y-5">
-      {/* Top Toolbar */}
+      {/* Header Toolbar */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h2 className="text-base font-semibold tracking-tight text-foreground">
-            Weekly timetable blueprint
+            Weekly timetable builder
           </h2>
           <p className="text-xs text-muted-foreground">
-            {activeSemester.name} · {slots.length} active weekly slot{slots.length === 1 ? '' : 's'}.
-            Editing a slot with marked classes preserves past history.
+            {activeSemester.name} · {slots.length} weekly slot{slots.length === 1 ? '' : 's'}.
+            Changes apply across the active semester without altering past marked attendance.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
           <Button
             type="button"
-            variant="outline"
+            variant={showSaturday ? 'secondary' : 'outline'}
             size="sm"
-            onClick={() => setShowSundayManual((prev) => !prev)}
-            disabled={hasSundaySlot}
-            title={hasSundaySlot ? 'Sunday is shown because Sunday classes exist' : undefined}
+            disabled={hasSaturdaySlot}
+            title={hasSaturdaySlot ? 'Saturday is shown because Saturday classes exist' : undefined}
+            onClick={() => setShowSaturdayManual((prev) => !prev)}
           >
-            {showSunday ? 'Showing Sun' : 'Show Sun'}
+            {showSaturday ? 'Sat: On' : 'Show Sat'}
           </Button>
+
           <Button
             type="button"
-            variant="outline"
+            variant={showSunday ? 'secondary' : 'outline'}
             size="sm"
-            onClick={() => setImportOpen(true)}
+            disabled={hasSundaySlot}
+            title={hasSundaySlot ? 'Sunday is shown because Sunday classes exist' : undefined}
+            onClick={() => setShowSundayManual((prev) => !prev)}
           >
-            <FileUp className="h-3.5 w-3.5" />
-            Import from PDF / Image
+            {showSunday ? 'Sun: On' : 'Show Sun'}
           </Button>
+
           <Button
             type="button"
             variant="outline"
@@ -244,6 +334,7 @@ export function TimetablePage() {
             <CalendarOff className="h-3.5 w-3.5" />
             Holidays &amp; Exams
           </Button>
+
           <Button
             type="button"
             variant="outline"
@@ -254,10 +345,6 @@ export function TimetablePage() {
             <RefreshCw className={cn('h-3.5 w-3.5', isSyncing && 'animate-spin')} />
             Sync sessions
           </Button>
-          <Button type="button" size="sm" onClick={() => openAddForDay(1)}>
-            <Plus />
-            Add class
-          </Button>
         </div>
       </div>
 
@@ -266,18 +353,28 @@ export function TimetablePage() {
         <div
           role={feedback.kind === 'error' ? 'alert' : 'status'}
           className={cn(
-            'flex items-start gap-2 rounded-md border px-3 py-2 text-xs',
+            'flex items-start justify-between gap-2 rounded-md border px-3 py-2 text-xs',
             feedback.kind === 'error'
               ? 'border-red-200 bg-red-50 text-red-700'
               : 'border-emerald-200 bg-emerald-50 text-emerald-800',
           )}
         >
-          {feedback.kind === 'error' ? (
-            <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-          ) : (
-            <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-          )}
-          <span>{feedback.text}</span>
+          <div className="flex items-start gap-2">
+            {feedback.kind === 'error' ? (
+              <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+            ) : (
+              <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+            )}
+            <span>{feedback.text}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setFeedback(null)}
+            className="shrink-0 opacity-60 hover:opacity-100 cursor-pointer"
+            aria-label="Dismiss"
+          >
+            ✕
+          </button>
         </div>
       )}
 
@@ -291,162 +388,60 @@ export function TimetablePage() {
         </div>
       )}
 
-      {/* Weekly Day Columns (responsive grid: stacked on mobile, 6-7 cols on xl) */}
-      {isLoading ? (
-        <div className="flex min-h-[240px] items-center justify-center text-sm text-muted-foreground">
-          <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-          Loading timetable...
-        </div>
-      ) : (
-        <div
-          className={cn(
-            'grid gap-3 md:grid-cols-2 lg:grid-cols-3',
-            showSunday ? 'xl:grid-cols-7' : 'xl:grid-cols-6',
-          )}
-        >
-          {visibleDays.map((day) => {
-            const daySlots = slotsByDay.get(day.value) ?? []
-            return (
-              <div
-                key={day.value}
-                className="flex min-h-[160px] flex-col rounded-lg border border-border bg-background"
-              >
-                <div className="flex items-center justify-between border-b border-border bg-muted/30 px-3 py-2">
-                  <span className="text-xs font-semibold text-foreground">{day.short}</span>
-                  <button
-                    type="button"
-                    onClick={() => openAddForDay(day.value)}
-                    aria-label={`Add class on ${day.label}`}
-                    className="rounded p-1 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground cursor-pointer"
-                  >
-                    <Plus className="h-3.5 w-3.5" />
-                  </button>
-                </div>
-
-                <div className="flex-1 space-y-2 p-2">
-                  {daySlots.length === 0 ? (
-                    <p className="px-1 py-4 text-center text-[11px] text-muted-foreground">
-                      No classes
-                    </p>
-                  ) : (
-                    daySlots.map((slot) => {
-                      const subject = subjectById.get(slot.subject_id)
-                      const roomLabel = slot.room || subject?.default_room
-                      const markedCount = markedCountBySlot.get(slot.id) ?? 0
-                      const isBusy = busyId === slot.id
-
-                      return (
-                        <div
-                          key={slot.id}
-                          className="group relative rounded-md border border-border bg-background p-2.5 transition-colors hover:bg-muted/30"
-                        >
-                          <div className="flex items-start gap-2">
-                            <span
-                              className="mt-0.5 h-8 w-1 shrink-0 rounded-full"
-                              style={{ backgroundColor: subject?.color_hex ?? '#5f6f81' }}
-                              aria-hidden="true"
-                            />
-                            <div className="min-w-0 flex-1 space-y-1">
-                              <div className="flex items-center justify-between gap-1">
-                                <span className="truncate text-xs font-medium text-foreground">
-                                  {subject?.short_code ?? 'Unknown'}
-                                </span>
-                                <Badge variant="outline" className="px-1 py-0 text-[10px]">
-                                  {subject?.subject_type === 'practical' ? 'Lab' : 'T'}
-                                </Badge>
-                              </div>
-
-                              <p className="text-[11px] tabular-nums text-muted-foreground">
-                                {formatTime12h(slot.start_time)} – {formatTime12h(slot.end_time)}
-                              </p>
-
-                              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px] text-muted-foreground">
-                                {roomLabel && (
-                                  <span className="inline-flex items-center gap-0.5 truncate">
-                                    <MapPin className="h-2.5 w-2.5 shrink-0" />
-                                    {roomLabel}
-                                  </span>
-                                )}
-                                {slot.weight > 1 && (
-                                  <span className="font-medium tabular-nums text-foreground/80">
-                                    {slot.weight}u
-                                  </span>
-                                )}
-                                {markedCount > 0 && (
-                                  <span
-                                    title="This slot has marked attendance history"
-                                    className="tabular-nums text-primary"
-                                  >
-                                    {markedCount} marked
-                                  </span>
-                                )}
-                              </div>
-
-                              <div className="flex items-center justify-end gap-1 pt-1">
-                                <button
-                                  type="button"
-                                  onClick={() => openEditSlot(slot)}
-                                  aria-label={`Edit ${subject?.short_code ?? 'class'}`}
-                                  disabled={isBusy}
-                                  className="rounded p-1 text-muted-foreground hover:bg-accent hover:text-foreground cursor-pointer"
-                                >
-                                  <Pencil className="h-3 w-3" />
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => handleDelete(slot)}
-                                  aria-label={`Delete ${subject?.short_code ?? 'class'}`}
-                                  disabled={isBusy}
-                                  className="rounded p-1 text-muted-foreground hover:bg-red-50 hover:text-destructive cursor-pointer"
-                                >
-                                  {isBusy ? (
-                                    <Loader2 className="h-3 w-3 animate-spin" />
-                                  ) : (
-                                    <Trash2 className="h-3 w-3" />
-                                  )}
-                                </button>
-                              </div>
-                            </div>
-                          </div>
-                        </div>
-                      )
-                    })
-                  )}
-                </div>
-              </div>
-            )
-          })}
-        </div>
-      )}
-
-      <TimetableSlotDialog
-        open={dialogOpen}
-        onClose={() => setDialogOpen(false)}
-        activeSemester={activeSemester}
+      {/* Draggable Subject Bank */}
+      <SubjectBank
         subjects={activeSubjects}
-        defaultDay={defaultDay}
-        editingSlot={editingSlot}
-        markedCount={editingSlot ? markedCountBySlot.get(editingSlot.id) ?? 0 : 0}
-        onSubmit={handleSubmit}
+        armedSubjectId={armedSubjectId}
+        onToggleArmSubject={(id) =>
+          setArmedSubjectId((prev) => (prev === id ? null : id))
+        }
+        onDragStartSubject={handleDragStartSubject}
+        onDragEndSubject={() => undefined}
+        onCreateSubject={handleQuickCreateSubject}
       />
 
+      {/* Interactive Weekly Period Grid */}
+      {isLoading ? (
+        <div className="flex min-h-[280px] items-center justify-center rounded-lg border border-border bg-background text-sm text-muted-foreground">
+          <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+          Loading timetable grid...
+        </div>
+      ) : (
+        <WeeklyBuilderGrid
+          visibleDays={visibleDays}
+          periodRows={periodRows}
+          slots={slots}
+          subjectById={subjectById}
+          armedSubjectId={armedSubjectId}
+          busySlotId={busySlotId}
+          onDropSubject={(subjectId, day, period) => void handleDropSubject(subjectId, day, period)}
+          onMoveSlot={(slotId, day, period) => void handleMoveSlot(slotId, day, period)}
+          onStartDragSlot={handleDragStartSlot}
+          onEndDrag={() => undefined}
+          onSelectSlot={(slot) => setEditingSlot(slot)}
+          onRemoveSlot={(slot) => void handleRemoveSlot(slot)}
+          onAddCustomPeriod={handleAddCustomPeriod}
+          onRemoveCustomPeriod={handleRemoveCustomPeriod}
+        />
+      )}
+
+      {/* Quick Room / Span / Time Editor */}
+      <QuickSlotEditDialog
+        slot={editingSlot}
+        subject={editingSlot ? subjectById.get(editingSlot.subject_id) : undefined}
+        periodRows={periodRows}
+        markedCount={editingSlot ? markedCountBySlot.get(editingSlot.id) ?? 0 : 0}
+        onClose={() => setEditingSlot(null)}
+        onSave={handleSaveSlotEdit}
+        onRemove={handleRemoveSlot}
+      />
+
+      {/* Holidays & Exam Weeks Manager */}
       <NonTeachingDatesDialog
         open={holidaysOpen}
         activeSemester={activeSemester}
         onClose={() => setHolidaysOpen(false)}
         onChanged={() => refreshTimetable()}
-      />
-
-      <TimetableImportModal
-        open={importOpen}
-        activeSemester={activeSemester}
-        existingSubjects={subjects}
-        existingSlots={slots}
-        onClose={() => setImportOpen(false)}
-        onApplied={async (message) => {
-          await Promise.all([refreshSubjects(), refreshTimetable()])
-          setFeedback({ kind: 'success', text: message })
-        }}
       />
     </div>
   )
