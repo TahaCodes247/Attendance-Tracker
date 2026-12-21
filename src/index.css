@@ -1,5 +1,7 @@
 @import "tailwindcss";
 
+@custom-variant dark (&:where(.dark, .dark *));
+
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
@@ -28,6 +30,7 @@
 }
 
 :root {
+  color-scheme: light;
   --radius: 0.5rem;
   --background: #ffffff;
   --foreground: #18181b;
@@ -50,6 +53,29 @@
   --ring: #1a73e8;
 }
 
+.dark {
+  color-scheme: dark;
+  --background: #0f1115;
+  --foreground: #f4f4f5;
+  --card: #161920;
+  --card-foreground: #f4f4f5;
+  --popover: #181c24;
+  --popover-foreground: #f4f4f5;
+  --primary: #60a5fa;
+  --primary-foreground: #0b1120;
+  --secondary: #1f242e;
+  --secondary-foreground: #f4f4f5;
+  --muted: #181c24;
+  --muted-foreground: #9ca3af;
+  --accent: #232936;
+  --accent-foreground: #f4f4f5;
+  --destructive: #ef4444;
+  --destructive-foreground: #ffffff;
+  --border: #2a303c;
+  --input: #323947;
+  --ring: #60a5fa;
+}
+
 @layer base {
   * {
     @apply border-border;
@@ -62,7 +88,7 @@
   }
 
   body {
-    @apply bg-background text-foreground font-sans;
+    @apply bg-background text-foreground font-sans transition-colors duration-150;
     font-feature-settings: "cv02", "cv03", "cv04", "cv11";
   }
 }

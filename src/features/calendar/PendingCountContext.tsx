@@ -15,7 +15,10 @@ import { getTodayIsoDate } from '@/lib/dates'
 interface PendingCountContextValue {
   /** Number of past or today sessions still marked `pending` in the active semester. */
   pendingCount: number
+  /** Incremented whenever the timetable or holidays change so Calendar/Analytics refetch live. */
+  scheduleVersion: number
   refreshPendingCount: () => Promise<void>
+  notifyScheduleChanged: () => void
 }
 
 const PendingCountContext = createContext<PendingCountContextValue | undefined>(undefined)
@@ -24,6 +27,7 @@ export function PendingCountProvider({ children }: { children: ReactNode }) {
   const { user } = useAuth()
   const { activeSemester } = useSemesters()
   const [pendingCount, setPendingCount] = useState(0)
+  const [scheduleVersion, setScheduleVersion] = useState(0)
 
   const semesterId = activeSemester?.id ?? null
 
@@ -47,13 +51,18 @@ export function PendingCountProvider({ children }: { children: ReactNode }) {
     }
   }, [semesterId, user])
 
-  useEffect(() => {
+  const notifyScheduleChanged = useCallback(() => {
+    setScheduleVersion((v) => v + 1)
     void refreshPendingCount()
   }, [refreshPendingCount])
 
+  useEffect(() => {
+    void refreshPendingCount()
+  }, [refreshPendingCount, scheduleVersion])
+
   const value = useMemo<PendingCountContextValue>(
-    () => ({ pendingCount, refreshPendingCount }),
-    [pendingCount, refreshPendingCount],
+    () => ({ pendingCount, scheduleVersion, refreshPendingCount, notifyScheduleChanged }),
+    [pendingCount, scheduleVersion, refreshPendingCount, notifyScheduleChanged],
   )
 
   return <PendingCountContext.Provider value={value}>{children}</PendingCountContext.Provider>

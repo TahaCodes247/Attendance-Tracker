@@ -47,7 +47,7 @@ export function NonTeachingDatesDialog({
   onChanged,
 }: NonTeachingDatesDialogProps) {
   const { user } = useAuth()
-  const { refreshPendingCount } = usePendingCount()
+  const { notifyScheduleChanged } = usePendingCount()
   const [mode, setMode] = useState<EntryMode>('single')
   const [singleDate, setSingleDate] = useState(getTodayIsoDate())
   const [rangeStart, setRangeStart] = useState(getTodayIsoDate())
@@ -159,7 +159,7 @@ export function NonTeachingDatesDialog({
     setIncludeMarked(false)
     await loadRows()
     await onChanged()
-    void refreshPendingCount()
+    notifyScheduleChanged()
     if (result.message) {
       setFeedback({ kind: 'success', text: result.message })
     }
@@ -179,7 +179,7 @@ export function NonTeachingDatesDialog({
 
     await loadRows()
     await onChanged()
-    void refreshPendingCount()
+    notifyScheduleChanged()
     if (result.message) {
       setFeedback({ kind: 'success', text: result.message })
     }

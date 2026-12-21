@@ -23,7 +23,7 @@ interface RawJoinedSessionRow extends Omit<CalendarSession, 'subject'> {
 
 export function useCalendarData(activeSemester: Semester | null, weekStartIso: string) {
   const { user } = useAuth()
-  const { refreshPendingCount } = usePendingCount()
+  const { refreshPendingCount, scheduleVersion } = usePendingCount()
 
   const [weekSessions, setWeekSessions] = useState<CalendarSession[]>([])
   const [dayCancellations, setDayCancellations] = useState<DayCancellation[]>([])
@@ -126,7 +126,7 @@ export function useCalendarData(activeSemester: Semester | null, weekStartIso: s
 
   useEffect(() => {
     void loadCalendarData()
-  }, [loadCalendarData])
+  }, [loadCalendarData, scheduleVersion])
 
   // Live subject-wise attendance stats computed via our pure integer-math calculator.
   const statsBySubjectId = useMemo(() => {

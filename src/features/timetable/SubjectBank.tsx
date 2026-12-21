@@ -229,7 +229,7 @@ export function SubjectBank({
             return (
               <div
                 key={subject.id}
-                draggable
+                draggable={true}
                 onDragStart={(e) => onDragStartSubject(e, subject)}
                 onDragEnd={onDragEndSubject}
                 onClick={() => onToggleArmSubject(subject.id)}
@@ -252,14 +252,14 @@ export function SubjectBank({
               >
                 {/* Left Color Accent Bar */}
                 <span
-                  className="h-full min-h-[44px] w-1.5 shrink-0"
+                  className="pointer-events-none h-full min-h-[44px] w-1.5 shrink-0"
                   style={{ backgroundColor: subject.color_hex }}
                   aria-hidden="true"
                 />
 
-                <GripVertical className="h-3.5 w-3.5 shrink-0 text-muted-foreground/50 group-hover:text-muted-foreground" />
+                <GripVertical className="pointer-events-none h-3.5 w-3.5 shrink-0 text-muted-foreground/50 group-hover:text-muted-foreground" />
 
-                <div className="min-w-0 py-1.5">
+                <div className="pointer-events-none min-w-0 py-1.5">
                   <div className="flex items-center gap-1.5">
                     <span className="font-mono text-xs font-semibold text-foreground">
                       {subject.short_code}

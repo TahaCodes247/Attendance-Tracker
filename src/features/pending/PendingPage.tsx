@@ -381,7 +381,7 @@ export function PendingPage() {
                             variant="outline"
                             disabled={isBusy}
                             onClick={() => void handleQuickMark(session, 'present')}
-                            className="h-8 border-emerald-200 text-emerald-700 hover:bg-emerald-50 hover:text-emerald-800"
+                            className="h-8 border-emerald-200 text-emerald-700 hover:bg-emerald-50 hover:text-emerald-800 dark:border-emerald-800 dark:text-emerald-400 dark:hover:bg-emerald-950/50 dark:hover:text-emerald-300"
                           >
                             {isBusy ? <Loader2 className="animate-spin" /> : <Check />}
                             Present
@@ -392,7 +392,7 @@ export function PendingPage() {
                             variant="outline"
                             disabled={isBusy}
                             onClick={() => void handleQuickMark(session, 'absent')}
-                            className="h-8 border-red-200 text-red-700 hover:bg-red-50 hover:text-red-800"
+                            className="h-8 border-red-200 text-red-700 hover:bg-red-50 hover:text-red-800 dark:border-red-900 dark:text-red-400 dark:hover:bg-red-950/50 dark:hover:text-red-300"
                           >
                             {isBusy ? <Loader2 className="animate-spin" /> : <X />}
                             Absent

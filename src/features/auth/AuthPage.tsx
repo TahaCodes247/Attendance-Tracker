@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { Link, Navigate } from 'react-router-dom'
 import { AlertCircle, CalendarDays, CheckCircle2, Eye, EyeOff, Loader2 } from 'lucide-react'
 import { useAuth } from '@/features/auth/AuthContext'
+import { ThemeToggle } from '@/components/layout/ThemeToggle'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -67,7 +68,10 @@ export function AuthPage() {
   }
 
   return (
-    <div className="flex min-h-screen flex-col items-center justify-center bg-muted/40 px-4 py-10">
+    <div className="relative flex min-h-screen flex-col items-center justify-center bg-muted/40 px-4 py-10">
+      <div className="absolute right-4 top-4">
+        <ThemeToggle />
+      </div>
       <div className="w-full max-w-sm space-y-6">
         {/* Brand mark */}
         <div className="flex flex-col items-center gap-2 text-center">

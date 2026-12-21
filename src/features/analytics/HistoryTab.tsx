@@ -20,15 +20,15 @@ const STATUS_FILTERS: ReadonlyArray<{ value: StatusFilter; label: string }> = [
 function statusBadgeVariant(status: SessionStatus) {
   switch (status) {
     case 'present':
-      return 'border-emerald-200 bg-emerald-50 text-emerald-700'
+      return 'border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-900 dark:bg-emerald-950/60 dark:text-emerald-300'
     case 'absent':
-      return 'border-red-200 bg-red-50 text-red-700'
+      return 'border-red-200 bg-red-50 text-red-700 dark:border-red-900 dark:bg-red-950/60 dark:text-red-300'
     case 'cancelled':
       return 'border-border bg-muted text-muted-foreground'
     case 'rescheduled':
-      return 'border-blue-200 bg-blue-50 text-blue-700'
+      return 'border-blue-200 bg-blue-50 text-blue-700 dark:border-blue-900 dark:bg-blue-950/60 dark:text-blue-300'
     default:
-      return 'border-amber-200 bg-amber-50 text-amber-800'
+      return 'border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-200'
   }
 }
 

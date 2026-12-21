@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { supabase } from '@/lib/supabase'
 import { useAuth } from '@/features/auth/AuthContext'
+import { usePendingCount } from '@/features/calendar/PendingCountContext'
 import { ensureSessionsForSemester } from '@/lib/attendance/sessionGenerator'
 import {
   calculateRecoveryBySessions,
@@ -35,6 +36,7 @@ export interface HydratedAuditLog extends AttendanceAuditLog {
 
 export function useAnalyticsData(activeSemester: Semester | null) {
   const { user } = useAuth()
+  const { scheduleVersion } = usePendingCount()
   const [subjects, setSubjects] = useState<Subject[]>([])
   const [sessions, setSessions] = useState<ClassSession[]>([])
   const [holidayDates, setHolidayDates] = useState<Set<string>>(new Set())
@@ -117,7 +119,7 @@ export function useAnalyticsData(activeSemester: Semester | null) {
     setSessions([])
     setAuditLogs([])
     void refresh()
-  }, [refresh])
+  }, [refresh, scheduleVersion])
 
   const analyticsItems = useMemo<SubjectAnalyticsItem[]>(() => {
     if (!activeSemester) return []

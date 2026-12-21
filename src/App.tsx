@@ -1,5 +1,6 @@
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import { AuthProvider } from '@/features/auth/AuthContext'
+import { ThemeProvider } from '@/lib/theme/ThemeContext'
 import { AuthPage } from '@/features/auth/AuthPage'
 import { ProtectedRoute } from '@/features/auth/ProtectedRoute'
 import { SemesterProvider } from '@/features/semesters/SemesterContext'
@@ -28,18 +29,42 @@ const previewPlaceholderRoutes = NAV_ITEMS.filter((item) => item.to !== '/')
 
 export default function App() {
   return (
-    <AuthProvider>
-      <SemesterProvider>
-        <PendingCountProvider>
-          <BrowserRouter>
-            <Routes>
-              <Route path="/login" element={<AuthPage />} />
+    <ThemeProvider>
+      <AuthProvider>
+        <SemesterProvider>
+          <PendingCountProvider>
+            <BrowserRouter>
+              <Routes>
+                <Route path="/login" element={<AuthPage />} />
 
-              {/* Layout preview route is available only before Supabase credentials are configured. */}
-              {!isSupabaseConfigured && (
-                <Route path="/preview" element={<AppShell isPreview />}>
-                  <Route index element={<OverviewPage />} />
-                  {previewPlaceholderRoutes.map((item) => (
+                {/* Layout preview route is available only before Supabase credentials are configured. */}
+                {!isSupabaseConfigured && (
+                  <Route path="/preview" element={<AppShell isPreview />}>
+                    <Route index element={<OverviewPage />} />
+                    {previewPlaceholderRoutes.map((item) => (
+                      <Route
+                        key={item.to}
+                        path={item.to.slice(1)}
+                        element={<ShellPlaceholderPage item={item} />}
+                      />
+                    ))}
+                  </Route>
+                )}
+
+                <Route
+                  path="/"
+                  element={
+                    <ProtectedRoute>
+                      <AppShell />
+                    </ProtectedRoute>
+                  }
+                >
+                  <Route index element={<CalendarPage />} />
+                  <Route path="pending" element={<PendingPage />} />
+                  <Route path="analytics" element={<AnalyticsPage />} />
+                  <Route path="subjects" element={<SubjectsPage />} />
+                  <Route path="timetable" element={<TimetablePage />} />
+                  {futurePhaseRoutes.map((item) => (
                     <Route
                       key={item.to}
                       path={item.to.slice(1)}
@@ -47,35 +72,13 @@ export default function App() {
                     />
                   ))}
                 </Route>
-              )}
 
-              <Route
-                path="/"
-                element={
-                  <ProtectedRoute>
-                    <AppShell />
-                  </ProtectedRoute>
-                }
-              >
-                <Route index element={<CalendarPage />} />
-                <Route path="pending" element={<PendingPage />} />
-                <Route path="analytics" element={<AnalyticsPage />} />
-                <Route path="subjects" element={<SubjectsPage />} />
-                <Route path="timetable" element={<TimetablePage />} />
-                {futurePhaseRoutes.map((item) => (
-                  <Route
-                    key={item.to}
-                    path={item.to.slice(1)}
-                    element={<ShellPlaceholderPage item={item} />}
-                  />
-                ))}
-              </Route>
-
-              <Route path="*" element={<Navigate to="/" replace />} />
-            </Routes>
-          </BrowserRouter>
-        </PendingCountProvider>
-      </SemesterProvider>
-    </AuthProvider>
+                <Route path="*" element={<Navigate to="/" replace />} />
+              </Routes>
+            </BrowserRouter>
+          </PendingCountProvider>
+        </SemesterProvider>
+      </AuthProvider>
+    </ThemeProvider>
   )
 }

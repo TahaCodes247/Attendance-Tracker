@@ -6,6 +6,17 @@
     <meta name="description" content="Personal semester-wise college attendance tracker with a clean calendar experience." />
     <meta name="theme-color" content="#ffffff" />
     <title>Smart Attendance Manager</title>
+    <script>
+      (function () {
+        try {
+          var saved = localStorage.getItem('theme');
+          var prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+          if (saved === 'dark' || (!saved && prefersDark)) {
+            document.documentElement.classList.add('dark');
+          }
+        } catch (e) {}
+      })();
+    </script>
   </head>
   <body class="bg-background text-foreground antialiased">
     <div id="root"></div>

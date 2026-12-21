@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { supabase } from '@/lib/supabase'
 import { useAuth } from '@/features/auth/AuthContext'
+import { usePendingCount } from '@/features/calendar/PendingCountContext'
 import {
   addDaysIso,
   buildCloseSlotPayload,
@@ -20,6 +21,7 @@ export interface SlotMutationResult {
 
 export function useTimetable(activeSemester: Semester | null) {
   const { user } = useAuth()
+  const { notifyScheduleChanged } = usePendingCount()
   const [slots, setSlots] = useState<TimetableSlot[]>([])
   const [markedCountBySlot, setMarkedCountBySlot] = useState<Map<string, number>>(new Map())
   const [isLoading, setIsLoading] = useState<boolean>(false)
@@ -118,6 +120,7 @@ export function useTimetable(activeSemester: Semester | null) {
 
       const gen = await ensureSessionsForSemester(activeSemester)
       await refreshTimetable()
+      notifyScheduleChanged()
 
       if (gen.error) {
         return {
@@ -219,6 +222,7 @@ export function useTimetable(activeSemester: Semester | null) {
 
         const gen = await ensureSessionsForSemester(activeSemester)
         await refreshTimetable()
+        notifyScheduleChanged()
 
         return {
           error: null,
@@ -268,6 +272,7 @@ export function useTimetable(activeSemester: Semester | null) {
 
       const gen = await ensureSessionsForSemester(activeSemester)
       await refreshTimetable()
+      notifyScheduleChanged()
 
       return {
         error: null,
@@ -328,6 +333,7 @@ export function useTimetable(activeSemester: Semester | null) {
         }
 
         await refreshTimetable()
+        notifyScheduleChanged()
         return {
           error: null,
           protectedHistory: true,
@@ -358,6 +364,7 @@ export function useTimetable(activeSemester: Semester | null) {
       }
 
       await refreshTimetable()
+      notifyScheduleChanged()
       return {
         error: null,
         protectedHistory: false,
@@ -375,6 +382,7 @@ export function useTimetable(activeSemester: Semester | null) {
     if (gen.error) {
       return { error: gen.error }
     }
+    notifyScheduleChanged()
     return {
       error: null,
       generatedCount: gen.insertedCount,

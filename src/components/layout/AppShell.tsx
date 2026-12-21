@@ -6,6 +6,7 @@ import { useAuth } from '@/features/auth/AuthContext'
 import { usePendingCount } from '@/features/calendar/PendingCountContext'
 import { SemesterSwitcher } from '@/features/semesters/SemesterSwitcher'
 import { SemesterManagerDialog } from '@/features/semesters/SemesterManagerDialog'
+import { ThemeToggle } from '@/components/layout/ThemeToggle'
 import { NAV_ITEMS } from '@/components/layout/navigation'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { Button } from '@/components/ui/button'
@@ -188,7 +189,7 @@ export function AppShell({ isPreview = false }: AppShellProps) {
               className={cn(
                 'gap-1.5',
                 !isPreview && pendingCount > 0
-                  ? 'border-amber-200 bg-amber-50 text-amber-900 hover:bg-amber-100 hover:text-amber-950'
+                  ? 'border-amber-200 bg-amber-50 text-amber-900 hover:bg-amber-100 hover:text-amber-950 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-200 dark:hover:bg-amber-900/60'
                   : 'text-muted-foreground',
               )}
               onClick={() => navigate(`${basePath}/pending`)}
@@ -199,13 +200,16 @@ export function AppShell({ isPreview = false }: AppShellProps) {
                 className={cn(
                   'rounded px-1.5 py-0.5 text-[11px] font-semibold tabular-nums',
                   !isPreview && pendingCount > 0
-                    ? 'bg-amber-200/80 text-amber-950'
+                    ? 'bg-amber-200/80 text-amber-950 dark:bg-amber-800/80 dark:text-amber-100'
                     : 'bg-muted text-foreground',
                 )}
               >
                 {isPreview ? 0 : pendingCount}
               </span>
             </Button>
+
+            {/* Global Light / Dark Theme Toggle */}
+            <ThemeToggle />
 
             {/* Mobile account menu */}
             <div className="md:hidden">

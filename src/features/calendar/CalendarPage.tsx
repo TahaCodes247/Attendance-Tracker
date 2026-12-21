@@ -377,8 +377,8 @@ export function CalendarPage() {
           className={cn(
             'flex items-start justify-between gap-2 rounded-md border px-3 py-2 text-xs',
             feedback.kind === 'error'
-              ? 'border-red-200 bg-red-50 text-red-700'
-              : 'border-emerald-200 bg-emerald-50 text-emerald-800',
+              ? 'border-red-200 bg-red-50 text-red-700 dark:border-red-900 dark:bg-red-950/50 dark:text-red-300'
+              : 'border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950/50 dark:text-emerald-300',
           )}
         >
           <div className="flex items-start gap-2">

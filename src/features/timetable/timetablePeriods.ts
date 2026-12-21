@@ -2,11 +2,11 @@ import { stripSeconds } from '@/lib/dates'
 import type { TimetableSlot } from '@/types/domain'
 
 export interface PeriodRow {
-  /** Unique key `HH:MM-HH:MM`. */
+  /** Stable unique ID for this period row. */
   key: string
   startTime: string
   endTime: string
-  isCustom?: boolean
+  label?: string
 }
 
 export const DEFAULT_COLLEGE_PERIODS: PeriodRow[] = [
@@ -26,43 +26,63 @@ function timeToMinutes(hhmm: string): number {
   return (Number.parseInt(h, 10) || 0) * 60 + (Number.parseInt(m, 10) || 0)
 }
 
+function minutesToTime(totalMinutes: number): string {
+  const clamped = Math.max(0, Math.min(23 * 60 + 59, totalMinutes))
+  const hh = Math.floor(clamped / 60)
+  const mm = clamped % 60
+  return `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`
+}
+
 /**
- * Combines default college periods, user-added custom periods, and any existing
- * `timetable_slots` start times that don't yet have a matching row, sorted chronologically.
+ * Merges the user's editable semester periods with any saved `timetable_slots`
+ * whose start_time doesn't yet have a matching row (so deleted default periods
+ * stay deleted, while real DB slots are never hidden).
  */
-export function buildPeriodRows(
-  customPeriods: ReadonlyArray<PeriodRow>,
+export function mergePeriodsWithSlots(
+  savedPeriods: ReadonlyArray<PeriodRow>,
   slots: ReadonlyArray<TimetableSlot>,
 ): PeriodRow[] {
-  const byKey = new Map<string, PeriodRow>()
+  const byStart = new Map<string, PeriodRow>()
 
-  for (const p of DEFAULT_COLLEGE_PERIODS) {
-    byKey.set(p.key, p)
+  for (const p of savedPeriods) {
+    byStart.set(stripSeconds(p.startTime), {
+      key: p.key || `${p.startTime}-${p.endTime}`,
+      startTime: stripSeconds(p.startTime),
+      endTime: stripSeconds(p.endTime),
+      label: p.label,
+    })
   }
-  for (const p of customPeriods) {
-    byKey.set(p.key, { ...p, isCustom: true })
-  }
-
-  // Ensure any pre-existing saved slot starting at a non-default time still gets a visible row.
-  const startTimesPresent = new Set<string>(
-    Array.from(byKey.values()).map((p) => p.startTime),
-  )
 
   for (const slot of slots) {
     const start = stripSeconds(slot.start_time)
     const end = stripSeconds(slot.end_time)
-    if (!startTimesPresent.has(start)) {
-      const key = `${start}-${end}`
-      if (!byKey.has(key)) {
-        byKey.set(key, { key, startTime: start, endTime: end, isCustom: true })
-        startTimesPresent.add(start)
-      }
+    if (!byStart.has(start)) {
+      byStart.set(start, { key: `${start}-${end}`, startTime: start, endTime: end })
     }
   }
 
-  return Array.from(byKey.values()).sort(
+  return Array.from(byStart.values()).sort(
     (a, b) => timeToMinutes(a.startTime) - timeToMinutes(b.startTime),
   )
+}
+
+/**
+ * Computes the next appended period window, auto-incrementing by 1 hour
+ * from the previous period's end time.
+ */
+export function computeNextPeriodWindow(
+  periods: ReadonlyArray<PeriodRow>,
+): { startTime: string; endTime: string } {
+  if (periods.length === 0) {
+    return { startTime: '09:00', endTime: '10:00' }
+  }
+  const lastEndMin = timeToMinutes(periods[periods.length - 1].endTime)
+  const nextStartMin = Math.min(22 * 60 + 59, lastEndMin)
+  const nextEndMin = Math.min(23 * 60 + 59, nextStartMin + 60)
+  return {
+    startTime: minutesToTime(nextStartMin),
+    endTime: minutesToTime(nextEndMin),
+  }
 }
 
 /**

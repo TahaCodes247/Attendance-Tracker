@@ -143,7 +143,7 @@ export function DesktopWeekGrid({
                 </div>
 
                 {dayCancel && (
-                  <div className="mt-0.5 flex w-full items-center justify-between gap-1 rounded border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[10px] text-amber-900">
+                  <div className="mt-0.5 flex w-full items-center justify-between gap-1 rounded border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[10px] text-amber-900 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-200">
                     <span title={dayCancel.reason} className="truncate font-medium">
                       {dayCancel.reason}
                     </span>
@@ -152,7 +152,7 @@ export function DesktopWeekGrid({
                       onClick={() => onRestoreDay(dayCancel)}
                       title="Restore cancelled day"
                       aria-label={`Restore ${isoDate}`}
-                      className="shrink-0 rounded p-0.5 text-amber-800 hover:bg-amber-200/60 cursor-pointer"
+                      className="shrink-0 rounded p-0.5 text-amber-800 hover:bg-amber-200/60 dark:text-amber-200 dark:hover:bg-amber-900/60 cursor-pointer"
                     >
                       <RotateCcw className="h-2.5 w-2.5" />
                     </button>
@@ -245,13 +245,13 @@ export function DesktopWeekGrid({
                       }}
                       className={cn(
                         'absolute z-10 flex overflow-hidden rounded-md border text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer',
-                        isPresent && 'border-emerald-200 bg-emerald-50/85 hover:bg-emerald-50',
-                        isAbsent && 'border-red-200 bg-red-50/85 hover:bg-red-50',
+                        isPresent && 'border-emerald-200 bg-emerald-50/85 hover:bg-emerald-50 dark:border-emerald-900 dark:bg-emerald-950/50 dark:hover:bg-emerald-950/70',
+                        isAbsent && 'border-red-200 bg-red-50/85 hover:bg-red-50 dark:border-red-900 dark:bg-red-950/50 dark:hover:bg-red-950/70',
                         isInactive && 'border-border bg-muted/65 opacity-75 hover:opacity-95',
                         session.status === 'pending' &&
                           (isFutureDay
-                            ? 'border-border bg-background hover:bg-muted/40'
-                            : 'border-border bg-background hover:bg-accent/50'),
+                            ? 'border-border bg-card hover:bg-accent/50'
+                            : 'border-border bg-card hover:bg-accent/60'),
                       )}
                     >
                       {/* Subtle left subject color bar */}

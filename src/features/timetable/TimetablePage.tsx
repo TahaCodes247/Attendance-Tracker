@@ -11,17 +11,22 @@ import { SemesterEmptyState } from '@/features/semesters/SemesterEmptyState'
 import { useSubjects } from '@/features/subjects/useSubjects'
 import { useTimetable } from '@/features/timetable/useTimetable'
 import { SubjectBank } from '@/features/timetable/SubjectBank'
-import { WeeklyBuilderGrid } from '@/features/timetable/WeeklyBuilderGrid'
+import {
+  WeeklyBuilderGrid,
+  type ActiveDragItem,
+} from '@/features/timetable/WeeklyBuilderGrid'
 import { QuickSlotEditDialog } from '@/features/timetable/QuickSlotEditDialog'
 import {
-  buildPeriodRows,
+  computeNextPeriodWindow,
   computeSlotRowSpan,
+  DEFAULT_COLLEGE_PERIODS,
   getEndTimeForSpan,
+  mergePeriodsWithSlots,
   type PeriodRow,
 } from '@/features/timetable/timetablePeriods'
 import { NonTeachingDatesDialog } from '@/features/calendar/NonTeachingDatesDialog'
 import { Button } from '@/components/ui/button'
-import { getTodayIsoDate, stripSeconds } from '@/lib/dates'
+import { stripSeconds } from '@/lib/dates'
 import { cn } from '@/lib/utils'
 import {
   DAY_OF_WEEK_OPTIONS,
@@ -31,8 +36,8 @@ import {
   type TimetableSlotInput,
 } from '@/types/domain'
 
-function getCustomPeriodsKey(semesterId: string): string {
-  return `smart_attendance_periods_${semesterId}`
+function getPeriodsStorageKey(semesterId: string): string {
+  return `smart_attendance_period_defs_${semesterId}`
 }
 
 export function TimetablePage() {
@@ -57,33 +62,42 @@ export function TimetablePage() {
   const [showSaturdayManual, setShowSaturdayManual] = useState(false)
   const [showSundayManual, setShowSundayManual] = useState(false)
   const [holidaysOpen, setHolidaysOpen] = useState(false)
+  const [editPeriodsMode, setEditPeriodsMode] = useState(false)
   const [armedSubjectId, setArmedSubjectId] = useState<string | null>(null)
+  const [activeDrag, setActiveDrag] = useState<ActiveDragItem>(null)
   const [editingSlot, setEditingSlot] = useState<TimetableSlot | null>(null)
   const [busySlotId, setBusySlotId] = useState<string | null>(null)
   const [isSyncing, setIsSyncing] = useState(false)
-  const [customPeriods, setCustomPeriods] = useState<PeriodRow[]>([])
+  const [savedPeriods, setSavedPeriods] = useState<PeriodRow[]>(DEFAULT_COLLEGE_PERIODS)
   const [feedback, setFeedback] = useState<{ kind: 'success' | 'error'; text: string } | null>(null)
 
   const semesterId = activeSemester?.id ?? null
 
   useEffect(() => {
     if (!semesterId) {
-      setCustomPeriods([])
+      setSavedPeriods(DEFAULT_COLLEGE_PERIODS)
       return
     }
     try {
-      const saved = window.localStorage.getItem(getCustomPeriodsKey(semesterId))
-      setCustomPeriods(saved ? (JSON.parse(saved) as PeriodRow[]) : [])
+      const raw = window.localStorage.getItem(getPeriodsStorageKey(semesterId))
+      if (raw) {
+        const parsed = JSON.parse(raw) as PeriodRow[]
+        if (Array.isArray(parsed)) {
+          setSavedPeriods(parsed)
+          return
+        }
+      }
     } catch {
-      setCustomPeriods([])
+      // Fall back to defaults.
     }
+    setSavedPeriods(DEFAULT_COLLEGE_PERIODS)
   }, [semesterId])
 
-  function saveCustomPeriods(next: PeriodRow[]) {
-    setCustomPeriods(next)
+  function persistPeriods(next: PeriodRow[]) {
+    setSavedPeriods(next)
     if (!semesterId) return
     try {
-      window.localStorage.setItem(getCustomPeriodsKey(semesterId), JSON.stringify(next))
+      window.localStorage.setItem(getPeriodsStorageKey(semesterId), JSON.stringify(next))
     } catch {
       // Ignore storage errors in restricted browsing contexts.
     }
@@ -101,8 +115,8 @@ export function TimetablePage() {
   }, [subjects])
 
   const periodRows = useMemo(
-    () => buildPeriodRows(customPeriods, slots),
-    [customPeriods, slots],
+    () => mergePeriodsWithSlots(savedPeriods, slots),
+    [savedPeriods, slots],
   )
 
   const hasSaturdaySlot = useMemo(() => slots.some((s) => s.day_of_week === 6), [slots])
@@ -143,19 +157,20 @@ export function TimetablePage() {
   }
 
   function handleDragStartSubject(event: DragEvent<HTMLDivElement>, subject: Subject) {
-    event.dataTransfer.setData(
-      'text/plain',
-      JSON.stringify({ kind: 'subject', subjectId: subject.id }),
-    )
+    event.dataTransfer.setData('text/plain', subject.id)
     event.dataTransfer.effectAllowed = 'copy'
+    setActiveDrag({ kind: 'subject', id: subject.id })
+    setArmedSubjectId(null)
   }
 
   function handleDragStartSlot(event: DragEvent<HTMLDivElement>, slot: TimetableSlot) {
-    event.dataTransfer.setData(
-      'text/plain',
-      JSON.stringify({ kind: 'slot', slotId: slot.id }),
-    )
+    event.dataTransfer.setData('text/plain', `slot:${slot.id}`)
     event.dataTransfer.effectAllowed = 'move'
+    setActiveDrag({ kind: 'slot', id: slot.id })
+  }
+
+  function handleDragEnd() {
+    setActiveDrag(null)
   }
 
   async function handleDropSubject(subjectId: string, dayOfWeek: number, period: PeriodRow) {
@@ -163,13 +178,12 @@ export function TimetablePage() {
     const subject = subjectById.get(subjectId)
     if (!subject) return
 
+    setActiveDrag(null)
     setFeedback(null)
     setArmedSubjectId(null)
 
-    const today = getTodayIsoDate()
-    const effectiveFrom =
-      today > activeSemester.start_date ? today : activeSemester.start_date
-
+    // Always anchor base recurring slots to `semester.start_date` so the Calendar
+    // reflects the weekly schedule from day 1 through `semester.end_date`.
     const result = await createSlot({
       subject_id: subject.id,
       day_of_week: dayOfWeek,
@@ -177,7 +191,7 @@ export function TimetablePage() {
       end_time: period.endTime,
       room: subject.default_room,
       weight: subject.default_weight,
-      effective_from: effectiveFrom,
+      effective_from: activeSemester.start_date,
     })
 
     if (result.error) {
@@ -188,6 +202,7 @@ export function TimetablePage() {
   }
 
   async function handleMoveSlot(slotId: string, targetDay: number, targetPeriod: PeriodRow) {
+    setActiveDrag(null)
     const existing = slots.find((s) => s.id === slotId)
     if (!existing) return
 
@@ -196,7 +211,6 @@ export function TimetablePage() {
       stripSeconds(existing.start_time) === targetPeriod.startTime
     if (alreadySame) return
 
-    // Preserve multi-period span when moving a 2-hr or 3-hr continuous lab block.
     const oldRowIdx = periodRows.findIndex(
       (p) => p.startTime === stripSeconds(existing.start_time),
     )
@@ -234,12 +248,8 @@ export function TimetablePage() {
     const result = await updateSlot(slot, input)
     setBusySlotId(null)
 
-    if (result.error) {
-      return { error: result.error }
-    }
-    if (result.message) {
-      setFeedback({ kind: 'success', text: result.message })
-    }
+    if (result.error) return { error: result.error }
+    if (result.message) setFeedback({ kind: 'success', text: result.message })
     return { error: null }
   }
 
@@ -253,24 +263,84 @@ export function TimetablePage() {
       setFeedback({ kind: 'error', text: result.error })
       return { error: result.error }
     }
-    if (result.message) {
-      setFeedback({ kind: 'success', text: result.message })
-    }
+    if (result.message) setFeedback({ kind: 'success', text: result.message })
     return { error: null }
   }
 
-  function handleAddCustomPeriod(startTime: string, endTime: string) {
+  function handleAddPeriod() {
+    const { startTime, endTime } = computeNextPeriodWindow(periodRows)
     const key = `${startTime}-${endTime}`
-    if (periodRows.some((p) => p.key === key || p.startTime === startTime)) {
+    if (periodRows.some((p) => p.startTime === startTime)) {
       setFeedback({ kind: 'error', text: `A period starting at ${startTime} already exists.` })
       return
     }
-    saveCustomPeriods([...customPeriods, { key, startTime, endTime, isCustom: true }])
-    setFeedback({ kind: 'success', text: `Added time slot ${startTime}–${endTime}.` })
+    persistPeriods([...periodRows, { key, startTime, endTime }])
+    setFeedback({ kind: 'success', text: `Added period ${startTime}–${endTime}.` })
   }
 
-  function handleRemoveCustomPeriod(key: string) {
-    saveCustomPeriods(customPeriods.filter((p) => p.key !== key))
+  async function handleUpdatePeriod(
+    oldPeriod: PeriodRow,
+    newStart: string,
+    newEnd: string,
+  ): Promise<{ error: string | null }> {
+    const conflict = periodRows.find(
+      (p) => p.key !== oldPeriod.key && p.startTime === newStart,
+    )
+    if (conflict) {
+      return { error: `Another period already starts at ${newStart}.` }
+    }
+
+    // Update any existing slots scheduled in that period row automatically.
+    const rowSlots = slots.filter((s) => stripSeconds(s.start_time) === oldPeriod.startTime)
+    for (const slot of rowSlots) {
+      const updateRes = await updateSlot(slot, {
+        subject_id: slot.subject_id,
+        day_of_week: slot.day_of_week,
+        start_time: newStart,
+        end_time: newEnd,
+        room: slot.room,
+        weight: slot.weight,
+        effective_from: slot.effective_from,
+      })
+      if (updateRes.error) {
+        return { error: updateRes.error }
+      }
+    }
+
+    const updatedPeriods = periodRows.map((p) =>
+      p.key === oldPeriod.key
+        ? { ...p, key: `${newStart}-${newEnd}`, startTime: newStart, endTime: newEnd }
+        : p,
+    )
+    persistPeriods(updatedPeriods)
+    setFeedback({
+      kind: 'success',
+      text:
+        rowSlots.length > 0
+          ? `Updated period to ${newStart}–${newEnd} and synced ${rowSlots.length} scheduled class${rowSlots.length === 1 ? '' : 'es'}.`
+          : `Updated period to ${newStart}–${newEnd}.`,
+    })
+    return { error: null }
+  }
+
+  async function handleDeletePeriod(period: PeriodRow, rowSlots: TimetableSlot[]) {
+    for (const slot of rowSlots) {
+      const res = await removeSlot(slot)
+      if (res.error) {
+        setFeedback({ kind: 'error', text: res.error })
+        return
+      }
+    }
+
+    const remaining = periodRows.filter((p) => p.key !== period.key)
+    persistPeriods(remaining)
+    setFeedback({
+      kind: 'success',
+      text:
+        rowSlots.length > 0
+          ? `Removed period ${period.startTime}–${period.endTime} and ${rowSlots.length} scheduled slot${rowSlots.length === 1 ? '' : 's'}.`
+          : `Removed period ${period.startTime}–${period.endTime}.`,
+    })
   }
 
   async function handleSync() {
@@ -297,8 +367,9 @@ export function TimetablePage() {
             Weekly timetable builder
           </h2>
           <p className="text-xs text-muted-foreground">
-            {activeSemester.name} · {slots.length} weekly slot{slots.length === 1 ? '' : 's'}.
-            Changes apply across the active semester without altering past marked attendance.
+            {activeSemester.name} · {slots.length} weekly slot{slots.length === 1 ? '' : 's'} ·{' '}
+            {periodRows.length} period{periodRows.length === 1 ? '' : 's'}. Calendar auto-syncs
+            from {activeSemester.start_date}.
           </p>
         </div>
 
@@ -355,8 +426,8 @@ export function TimetablePage() {
           className={cn(
             'flex items-start justify-between gap-2 rounded-md border px-3 py-2 text-xs',
             feedback.kind === 'error'
-              ? 'border-red-200 bg-red-50 text-red-700'
-              : 'border-emerald-200 bg-emerald-50 text-emerald-800',
+              ? 'border-red-200 bg-red-50 text-red-700 dark:border-red-900 dark:bg-red-950/50 dark:text-red-300'
+              : 'border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950/50 dark:text-emerald-300',
           )}
         >
           <div className="flex items-start gap-2">
@@ -381,7 +452,7 @@ export function TimetablePage() {
       {error && (
         <div
           role="alert"
-          className="flex items-start gap-2 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700"
+          className="flex items-start gap-2 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700 dark:border-red-900 dark:bg-red-950/50 dark:text-red-300"
         >
           <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
           <span>{error}</span>
@@ -396,7 +467,7 @@ export function TimetablePage() {
           setArmedSubjectId((prev) => (prev === id ? null : id))
         }
         onDragStartSubject={handleDragStartSubject}
-        onDragEndSubject={() => undefined}
+        onDragEndSubject={handleDragEnd}
         onCreateSubject={handleQuickCreateSubject}
       />
 
@@ -413,15 +484,19 @@ export function TimetablePage() {
           slots={slots}
           subjectById={subjectById}
           armedSubjectId={armedSubjectId}
+          activeDrag={activeDrag}
           busySlotId={busySlotId}
+          editPeriodsMode={editPeriodsMode}
+          onToggleEditPeriods={() => setEditPeriodsMode((prev) => !prev)}
           onDropSubject={(subjectId, day, period) => void handleDropSubject(subjectId, day, period)}
           onMoveSlot={(slotId, day, period) => void handleMoveSlot(slotId, day, period)}
           onStartDragSlot={handleDragStartSlot}
-          onEndDrag={() => undefined}
+          onEndDrag={handleDragEnd}
           onSelectSlot={(slot) => setEditingSlot(slot)}
           onRemoveSlot={(slot) => void handleRemoveSlot(slot)}
-          onAddCustomPeriod={handleAddCustomPeriod}
-          onRemoveCustomPeriod={handleRemoveCustomPeriod}
+          onAddPeriod={handleAddPeriod}
+          onUpdatePeriod={handleUpdatePeriod}
+          onDeletePeriod={handleDeletePeriod}
         />
       )}
 

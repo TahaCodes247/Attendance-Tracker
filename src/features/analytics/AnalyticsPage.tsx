@@ -170,11 +170,15 @@ export function AnalyticsPage() {
         {activeTab !== 'history' && currentItems.length > 0 && (
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs tabular-nums text-muted-foreground">
             <span>
-              <strong className="font-medium text-emerald-700">{currentSummary.onTrack}</strong> on
-              track
+              <strong className="font-medium text-emerald-700 dark:text-emerald-400">
+                {currentSummary.onTrack}
+              </strong>{' '}
+              on track
             </span>
             <span>
-              <strong className="font-medium text-red-600">{currentSummary.belowTarget}</strong>{' '}
+              <strong className="font-medium text-red-600 dark:text-red-400">
+                {currentSummary.belowTarget}
+              </strong>{' '}
               below target
             </span>
             {currentSummary.noClasses > 0 && (

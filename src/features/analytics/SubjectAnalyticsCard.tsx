@@ -45,8 +45,8 @@ export function SubjectAnalyticsCard({ item, semesterEndDate }: SubjectAnalytics
             className={cn(
               'text-xl font-semibold tabular-nums leading-none tracking-tight',
               stats.status === 'no-classes' && 'text-muted-foreground',
-              stats.status === 'on-track' && 'text-emerald-700',
-              stats.status === 'below-target' && 'text-red-600',
+              stats.status === 'on-track' && 'text-emerald-700 dark:text-emerald-400',
+              stats.status === 'below-target' && 'text-red-600 dark:text-red-400',
             )}
           >
             {stats.displayPercentage}
@@ -105,8 +105,8 @@ export function SubjectAnalyticsCard({ item, semesterEndDate }: SubjectAnalytics
         )}
 
         {stats.status === 'on-track' && (
-          <div className="flex items-start gap-2 rounded-md border border-emerald-200/80 bg-emerald-50/60 px-3 py-2 text-xs text-emerald-900">
-            <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600" />
+          <div className="flex items-start gap-2 rounded-md border border-emerald-200/80 bg-emerald-50/60 px-3 py-2 text-xs text-emerald-900 dark:border-emerald-900 dark:bg-emerald-950/45 dark:text-emerald-200">
+            <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
             <div className="space-y-0.5">
               {stats.safeBunks > 0 ? (
                 <p>
@@ -122,7 +122,7 @@ export function SubjectAnalyticsCard({ item, semesterEndDate }: SubjectAnalytics
               )}
 
               {upcomingWeights.length > 0 && stats.safeBunks > 0 && (
-                <p className="text-[11px] text-emerald-800/90 tabular-nums">
+                <p className="text-[11px] text-emerald-800/90 tabular-nums dark:text-emerald-300/90">
                   From upcoming schedule: up to{' '}
                   <strong>{safeBunkAllowance.sessionsCanSkip}</strong> whole session
                   {safeBunkAllowance.sessionsCanSkip === 1 ? '' : 's'} (
@@ -135,8 +135,8 @@ export function SubjectAnalyticsCard({ item, semesterEndDate }: SubjectAnalytics
         )}
 
         {stats.status === 'below-target' && (
-          <div className="flex items-start gap-2 rounded-md border border-red-200/90 bg-red-50/70 px-3 py-2 text-xs text-red-900">
-            <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-red-600" />
+          <div className="flex items-start gap-2 rounded-md border border-red-200/90 bg-red-50/70 px-3 py-2 text-xs text-red-900 dark:border-red-900 dark:bg-red-950/45 dark:text-red-200">
+            <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-red-600 dark:text-red-400" />
             <div className="space-y-0.5">
               {stats.mustAttend === null ? (
                 <p>
@@ -152,7 +152,7 @@ export function SubjectAnalyticsCard({ item, semesterEndDate }: SubjectAnalytics
               )}
 
               {stats.mustAttend !== null && (
-                <p className="text-[11px] text-red-800/90 tabular-nums">
+                <p className="text-[11px] text-red-800/90 tabular-nums dark:text-red-300/90">
                   {recoveryPlan.isAchievable ? (
                     <>
                       Achievable within{' '}

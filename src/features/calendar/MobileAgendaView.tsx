@@ -143,13 +143,13 @@ export function MobileAgendaView({
         </div>
 
         {dayCancel && (
-          <div className="flex items-center justify-between gap-2 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+          <div className="flex items-center justify-between gap-2 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-200">
             <span className="truncate font-medium">Holiday / Cancelled: {dayCancel.reason}</span>
             <Button
               type="button"
               variant="ghost"
               size="sm"
-              className="h-7 shrink-0 gap-1 px-2 text-[11px] text-amber-900 hover:bg-amber-200/60"
+              className="h-7 shrink-0 gap-1 px-2 text-[11px] text-amber-900 hover:bg-amber-200/60 dark:text-amber-200 dark:hover:bg-amber-900/60"
               onClick={() => onRestoreDay(dayCancel)}
             >
               <RotateCcw className="h-3 w-3" />
@@ -183,9 +183,9 @@ export function MobileAgendaView({
               <div
                 key={session.id}
                 className={cn(
-                  'overflow-hidden rounded-lg border bg-background transition-colors',
-                  isPresent && 'border-emerald-200 bg-emerald-50/40',
-                  isAbsent && 'border-red-200 bg-red-50/40',
+                  'overflow-hidden rounded-lg border bg-card transition-colors',
+                  isPresent && 'border-emerald-200 bg-emerald-50/40 dark:border-emerald-900 dark:bg-emerald-950/40',
+                  isAbsent && 'border-red-200 bg-red-50/40 dark:border-red-900 dark:bg-red-950/40',
                   isInactive && 'border-border bg-muted/40 opacity-75',
                   session.status === 'pending' && 'border-border',
                 )}
@@ -229,12 +229,12 @@ export function MobileAgendaView({
                       {/* Right Status Pill / Live % */}
                       <div className="flex flex-col items-end gap-1 shrink-0">
                         {isPresent && (
-                          <span className="inline-flex items-center gap-1 rounded-md border border-emerald-200 bg-emerald-100/80 px-2 py-0.5 text-[11px] font-medium text-emerald-800">
+                          <span className="inline-flex items-center gap-1 rounded-md border border-emerald-200 bg-emerald-100/80 px-2 py-0.5 text-[11px] font-medium text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300">
                             <Check className="h-3 w-3" /> Present
                           </span>
                         )}
                         {isAbsent && (
-                          <span className="inline-flex items-center gap-1 rounded-md border border-red-200 bg-red-100/80 px-2 py-0.5 text-[11px] font-medium text-red-700">
+                          <span className="inline-flex items-center gap-1 rounded-md border border-red-200 bg-red-100/80 px-2 py-0.5 text-[11px] font-medium text-red-700 dark:border-red-900 dark:bg-red-950/70 dark:text-red-300">
                             <X className="h-3 w-3" /> Absent
                           </span>
                         )}

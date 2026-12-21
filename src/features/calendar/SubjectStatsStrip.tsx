@@ -64,8 +64,8 @@ export function SubjectStatsStrip({ subjects, statsBySubjectId }: SubjectStatsSt
                 className={cn(
                   'inline-flex shrink-0 items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs',
                   isBelow
-                    ? 'border-red-200 bg-red-50/70'
-                    : 'border-border bg-muted/25',
+                    ? 'border-red-200 bg-red-50/70 dark:border-red-900 dark:bg-red-950/50'
+                    : 'border-border bg-muted/35',
                 )}
               >
                 <span
@@ -83,9 +83,9 @@ export function SubjectStatsStrip({ subjects, statsBySubjectId }: SubjectStatsSt
                     !stats || stats.status === 'no-classes'
                       ? 'text-muted-foreground'
                       : isBelow
-                        ? 'text-red-700'
+                        ? 'text-red-700 dark:text-red-400'
                         : isOnTrack
-                          ? 'text-emerald-700'
+                          ? 'text-emerald-700 dark:text-emerald-400'
                           : 'text-foreground',
                   )}
                 >
