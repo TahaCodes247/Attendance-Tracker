@@ -1,5 +1,15 @@
 import { useState, type DragEvent, type FormEvent } from 'react'
-import { AlertCircle, Check, GripVertical, Loader2, Plus, X } from 'lucide-react'
+import {
+  AlertCircle,
+  Check,
+  CheckSquare,
+  GripVertical,
+  Loader2,
+  Plus,
+  Square,
+  Trash2,
+  X,
+} from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Badge } from '@/components/ui/badge'
@@ -15,6 +25,13 @@ interface SubjectBankProps {
   subjects: Subject[]
   armedSubjectId: string | null
   deletingSubjectId: string | null
+  selectMode: boolean
+  selectedForDeleteIds: Set<string>
+  isBulkBusy: boolean
+  onToggleSelectMode: () => void
+  onToggleSelectForDelete: (subjectId: string) => void
+  onToggleSelectAll: () => void
+  onRequestBulkDelete: () => void
   onToggleArmSubject: (subjectId: string) => void
   onDragStartSubject: (event: DragEvent<HTMLDivElement>, subject: Subject) => void
   onDragEndSubject: () => void
@@ -26,6 +43,13 @@ export function SubjectBank({
   subjects,
   armedSubjectId,
   deletingSubjectId,
+  selectMode,
+  selectedForDeleteIds,
+  isBulkBusy,
+  onToggleSelectMode,
+  onToggleSelectForDelete,
+  onToggleSelectAll,
+  onRequestBulkDelete,
   onToggleArmSubject,
   onDragStartSubject,
   onDragEndSubject,
@@ -78,6 +102,8 @@ export function SubjectBank({
   }
 
   const armedSubject = subjects.find((s) => s.id === armedSubjectId)
+  const selectedCount = selectedForDeleteIds.size
+  const allSelected = subjects.length > 0 && selectedCount === subjects.length
 
   return (
     <section className="space-y-3 rounded-lg border border-border bg-background p-4">
@@ -88,23 +114,89 @@ export function SubjectBank({
             Subject Bank
           </h3>
           <p className="text-xs text-muted-foreground">
-            Drag any card onto a period below — or tap a card, then tap a cell (mobile).
+            {selectMode
+              ? 'Click subject cards below to select them for bulk removal.'
+              : 'Drag any card onto a period below — or tap a card, then tap a cell (mobile).'}
           </p>
         </div>
 
-        <Button
-          type="button"
-          variant={showAddForm ? 'secondary' : 'outline'}
-          size="sm"
-          onClick={() => {
-            setErrorMessage(null)
-            setShowAddForm((prev) => !prev)
-          }}
-        >
-          {showAddForm ? <X className="h-3.5 w-3.5" /> : <Plus className="h-3.5 w-3.5" />}
-          {showAddForm ? 'Close' : 'New Subject Card'}
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          {subjects.length > 0 && (
+            <Button
+              type="button"
+              variant={selectMode ? 'secondary' : 'outline'}
+              size="sm"
+              onClick={onToggleSelectMode}
+            >
+              <CheckSquare className="h-3.5 w-3.5" />
+              {selectMode ? 'Done Selecting' : 'Select Multiple'}
+            </Button>
+          )}
+
+          <Button
+            type="button"
+            variant={showAddForm ? 'secondary' : 'outline'}
+            size="sm"
+            onClick={() => {
+              setErrorMessage(null)
+              setShowAddForm((prev) => !prev)
+            }}
+          >
+            {showAddForm ? <X className="h-3.5 w-3.5" /> : <Plus className="h-3.5 w-3.5" />}
+            {showAddForm ? 'Close' : 'New Subject Card'}
+          </Button>
+        </div>
       </div>
+
+      {/* Compact Bulk-Action Bar */}
+      {selectMode && subjects.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border bg-muted/35 px-3 py-2">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              onClick={onToggleSelectAll}
+              className="inline-flex items-center gap-1.5 text-xs font-medium text-foreground hover:text-primary cursor-pointer"
+            >
+              {allSelected ? (
+                <CheckSquare className="h-3.5 w-3.5 text-primary" />
+              ) : (
+                <Square className="h-3.5 w-3.5 text-muted-foreground" />
+              )}
+              {allSelected ? 'Deselect All' : 'Select All'}
+            </button>
+            <span className="text-xs tabular-nums text-muted-foreground">
+              {selectedCount} selected
+            </span>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <Button
+              type="button"
+              variant="destructive"
+              size="sm"
+              className="h-7 text-xs"
+              disabled={selectedCount === 0 || isBulkBusy}
+              onClick={onRequestBulkDelete}
+            >
+              {isBulkBusy ? (
+                <Loader2 className="h-3 w-3 animate-spin" />
+              ) : (
+                <Trash2 className="h-3 w-3" />
+              )}
+              Delete Selected ({selectedCount})
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="h-7 text-xs"
+              onClick={onToggleSelectMode}
+            >
+              Cancel
+            </Button>
+          </div>
+        </div>
+      )}
 
       {/* Inline Quick-Add Form */}
       {showAddForm && (
@@ -205,7 +297,7 @@ export function SubjectBank({
       )}
 
       {/* Armed Card Banner (Mobile / Touch Click-to-Assign) */}
-      {armedSubject && (
+      {!selectMode && armedSubject && (
         <div className="flex items-center justify-between gap-2 rounded-md border border-primary/30 bg-primary/5 px-3 py-2 text-xs text-primary">
           <span>
             Click or tap any empty period cell to place{' '}
@@ -229,30 +321,54 @@ export function SubjectBank({
       ) : (
         <div className="flex flex-wrap gap-2">
           {subjects.map((subject) => {
-            const isArmed = armedSubjectId === subject.id
+            const isArmed = !selectMode && armedSubjectId === subject.id
+            const isSelected = selectMode && selectedForDeleteIds.has(subject.id)
             const isDeleting = deletingSubjectId === subject.id
             return (
               <div
                 key={subject.id}
-                draggable={true}
-                onDragStart={(e) => onDragStartSubject(e, subject)}
+                draggable={!selectMode}
+                onDragStart={(e) => {
+                  if (selectMode) {
+                    e.preventDefault()
+                    return
+                  }
+                  onDragStartSubject(e, subject)
+                }}
                 onDragEnd={onDragEndSubject}
-                onClick={() => onToggleArmSubject(subject.id)}
+                onClick={() => {
+                  if (selectMode) {
+                    onToggleSelectForDelete(subject.id)
+                  } else {
+                    onToggleArmSubject(subject.id)
+                  }
+                }}
                 role="button"
                 tabIndex={0}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' || e.key === ' ') {
                     e.preventDefault()
-                    onToggleArmSubject(subject.id)
+                    if (selectMode) {
+                      onToggleSelectForDelete(subject.id)
+                    } else {
+                      onToggleArmSubject(subject.id)
+                    }
                   }
                 }}
-                aria-pressed={isArmed}
-                title={`Drag ${subject.short_code} onto a day/period cell (or click to select)`}
+                aria-pressed={selectMode ? isSelected : isArmed}
+                title={
+                  selectMode
+                    ? `Click to ${isSelected ? 'deselect' : 'select'} ${subject.short_code}`
+                    : `Drag ${subject.short_code} onto a day/period cell (or click to select)`
+                }
                 className={cn(
-                  'group relative flex max-w-[240px] items-center gap-2 overflow-hidden rounded-md border bg-background pr-7 transition-colors select-none cursor-grab active:cursor-grabbing',
-                  isArmed
-                    ? 'border-primary ring-2 ring-primary/25 bg-primary/[0.04]'
-                    : 'border-border hover:bg-muted/40',
+                  'group relative flex max-w-[240px] items-center gap-2 overflow-hidden rounded-md border bg-background transition-colors select-none',
+                  selectMode ? 'pr-3 cursor-pointer' : 'pr-7 cursor-grab active:cursor-grabbing',
+                  isSelected &&
+                    'border-primary ring-2 ring-primary/30 bg-primary/[0.06]',
+                  isArmed &&
+                    'border-primary ring-2 ring-primary/25 bg-primary/[0.04]',
+                  !isSelected && !isArmed && 'border-border hover:bg-muted/40',
                   isDeleting && 'opacity-60',
                 )}
               >
@@ -263,7 +379,21 @@ export function SubjectBank({
                   aria-hidden="true"
                 />
 
-                <GripVertical className="pointer-events-none h-3.5 w-3.5 shrink-0 text-muted-foreground/50 group-hover:text-muted-foreground" />
+                {selectMode ? (
+                  <span
+                    className={cn(
+                      'pointer-events-none flex h-4 w-4 shrink-0 items-center justify-center rounded border transition-colors',
+                      isSelected
+                        ? 'border-primary bg-primary text-primary-foreground'
+                        : 'border-muted-foreground/50 bg-background',
+                    )}
+                    aria-hidden="true"
+                  >
+                    {isSelected && <Check className="h-3 w-3" strokeWidth={3} />}
+                  </span>
+                ) : (
+                  <GripVertical className="pointer-events-none h-3.5 w-3.5 shrink-0 text-muted-foreground/50 group-hover:text-muted-foreground" />
+                )}
 
                 <div className="pointer-events-none min-w-0 py-1.5">
                   <div className="flex items-center gap-1.5">
@@ -280,31 +410,33 @@ export function SubjectBank({
                   </p>
                 </div>
 
-                {/* Subtle Delete Button (stops click-to-place & drag start) */}
-                <button
-                  type="button"
-                  draggable={false}
-                  disabled={isDeleting}
-                  onMouseDown={(e) => e.stopPropagation()}
-                  onPointerDown={(e) => e.stopPropagation()}
-                  onDragStart={(e) => {
-                    e.preventDefault()
-                    e.stopPropagation()
-                  }}
-                  onClick={(e) => {
-                    e.stopPropagation()
-                    onRequestDeleteSubject(subject)
-                  }}
-                  aria-label={`Delete ${subject.short_code} subject card`}
-                  title={`Delete ${subject.short_code}`}
-                  className="pointer-events-auto absolute right-1 top-1 flex h-5 w-5 items-center justify-center rounded text-muted-foreground/70 transition-colors hover:bg-red-50 hover:text-destructive dark:hover:bg-red-950/60 sm:opacity-0 sm:group-hover:opacity-100 sm:focus-visible:opacity-100 cursor-pointer"
-                >
-                  {isDeleting ? (
-                    <Loader2 className="h-3 w-3 animate-spin" />
-                  ) : (
-                    <X className="h-3 w-3" />
-                  )}
-                </button>
+                {/* Single-Card Delete Button (hidden in multi-select mode) */}
+                {!selectMode && (
+                  <button
+                    type="button"
+                    draggable={false}
+                    disabled={isDeleting}
+                    onMouseDown={(e) => e.stopPropagation()}
+                    onPointerDown={(e) => e.stopPropagation()}
+                    onDragStart={(e) => {
+                      e.preventDefault()
+                      e.stopPropagation()
+                    }}
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      onRequestDeleteSubject(subject)
+                    }}
+                    aria-label={`Delete ${subject.short_code} subject card`}
+                    title={`Delete ${subject.short_code}`}
+                    className="pointer-events-auto absolute right-1 top-1 flex h-5 w-5 items-center justify-center rounded text-muted-foreground/70 transition-colors hover:bg-red-50 hover:text-destructive dark:hover:bg-red-950/60 sm:opacity-0 sm:group-hover:opacity-100 sm:focus-visible:opacity-100 cursor-pointer"
+                  >
+                    {isDeleting ? (
+                      <Loader2 className="h-3 w-3 animate-spin" />
+                    ) : (
+                      <X className="h-3 w-3" />
+                    )}
+                  </button>
+                )}
               </div>
             )
           })}

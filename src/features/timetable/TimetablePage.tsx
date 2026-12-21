@@ -10,6 +10,7 @@ import { useSemesters } from '@/features/semesters/SemesterContext'
 import { SemesterEmptyState } from '@/features/semesters/SemesterEmptyState'
 import { useSubjects, type SubjectUsageCounts } from '@/features/subjects/useSubjects'
 import { DeleteSubjectDialog } from '@/features/subjects/DeleteSubjectDialog'
+import { BulkDeleteSubjectsDialog } from '@/features/subjects/BulkDeleteSubjectsDialog'
 import { usePendingCount } from '@/features/calendar/PendingCountContext'
 import { useTimetable } from '@/features/timetable/useTimetable'
 import { SubjectBank } from '@/features/timetable/SubjectBank'
@@ -53,6 +54,9 @@ export function TimetablePage() {
     toggleArchiveSubject,
     getSubjectUsageCounts,
     deleteSubject,
+    getBatchSubjectUsageCounts,
+    deleteSubjectsBatch,
+    archiveSubjectsBatch,
   } = useSubjects(activeSemester?.id ?? null)
   const {
     slots,
@@ -75,6 +79,14 @@ export function TimetablePage() {
   const [deletingSubjectId, setDeletingSubjectId] = useState<string | null>(null)
   const [deleteDialogTarget, setDeleteDialogTarget] = useState<Subject | null>(null)
   const [deleteDialogUsage, setDeleteDialogUsage] = useState<SubjectUsageCounts>({
+    slotCount: 0,
+    markedSessionCount: 0,
+  })
+  const [selectMode, setSelectMode] = useState(false)
+  const [selectedForDeleteIds, setSelectedForDeleteIds] = useState<Set<string>>(new Set())
+  const [isBulkBusy, setIsBulkBusy] = useState(false)
+  const [bulkDialogOpen, setBulkDialogOpen] = useState(false)
+  const [bulkDialogUsage, setBulkDialogUsage] = useState<SubjectUsageCounts>({
     slotCount: 0,
     markedSessionCount: 0,
   })
@@ -224,6 +236,98 @@ export function TimetablePage() {
     setFeedback({
       kind: 'success',
       text: `Archived ${subject.short_code} — hidden from palette with attendance history preserved.`,
+    })
+  }
+
+  function handleToggleSelectMode() {
+    setSelectMode((prev) => {
+      if (prev) setSelectedForDeleteIds(new Set())
+      else setArmedSubjectId(null)
+      return !prev
+    })
+  }
+
+  function handleToggleSelectForDelete(subjectId: string) {
+    setSelectedForDeleteIds((prev) => {
+      const next = new Set(prev)
+      if (next.has(subjectId)) next.delete(subjectId)
+      else next.add(subjectId)
+      return next
+    })
+  }
+
+  function handleToggleSelectAll() {
+    if (selectedForDeleteIds.size === activeSubjects.length) {
+      setSelectedForDeleteIds(new Set())
+    } else {
+      setSelectedForDeleteIds(new Set(activeSubjects.map((s) => s.id)))
+    }
+  }
+
+  const selectedBulkSubjects = useMemo(
+    () => activeSubjects.filter((s) => selectedForDeleteIds.has(s.id)),
+    [activeSubjects, selectedForDeleteIds],
+  )
+
+  async function handleRequestBulkDelete() {
+    if (selectedBulkSubjects.length === 0) return
+    setIsBulkBusy(true)
+    setFeedback(null)
+    const usage = await getBatchSubjectUsageCounts(selectedBulkSubjects.map((s) => s.id))
+    setIsBulkBusy(false)
+    setBulkDialogUsage(usage)
+    setBulkDialogOpen(true)
+  }
+
+  async function handleConfirmBulkDelete(targets: Subject[]) {
+    const ids = targets.map((s) => s.id)
+    setIsBulkBusy(true)
+    setFeedback(null)
+    const result = await deleteSubjectsBatch(ids)
+    setIsBulkBusy(false)
+    setBulkDialogOpen(false)
+
+    if (result.error) {
+      setFeedback({ kind: 'error', text: result.error })
+      return
+    }
+
+    if (armedSubjectId && ids.includes(armedSubjectId)) {
+      setArmedSubjectId(null)
+    }
+    setSelectMode(false)
+    setSelectedForDeleteIds(new Set())
+    await Promise.all([refreshSubjects(), refreshTimetable()])
+    notifyScheduleChanged()
+    setFeedback({
+      kind: 'success',
+      text: `Deleted ${targets.length} subject${targets.length === 1 ? '' : 's'} and cleared all linked weekly slots.`,
+    })
+  }
+
+  async function handleArchiveBatchFromDialog(targets: Subject[]) {
+    const ids = targets.map((s) => s.id)
+    setIsBulkBusy(true)
+    setFeedback(null)
+    const result = await archiveSubjectsBatch(ids)
+    setIsBulkBusy(false)
+    setBulkDialogOpen(false)
+
+    if (result.error) {
+      setFeedback({ kind: 'error', text: result.error })
+      return
+    }
+
+    if (armedSubjectId && ids.includes(armedSubjectId)) {
+      setArmedSubjectId(null)
+    }
+    setSelectMode(false)
+    setSelectedForDeleteIds(new Set())
+    await refreshTimetable()
+    notifyScheduleChanged()
+    setFeedback({
+      kind: 'success',
+      text: `Archived ${targets.length} subject${targets.length === 1 ? '' : 's'} — history preserved.`,
     })
   }
 
@@ -535,6 +639,13 @@ export function TimetablePage() {
         subjects={activeSubjects}
         armedSubjectId={armedSubjectId}
         deletingSubjectId={deletingSubjectId}
+        selectMode={selectMode}
+        selectedForDeleteIds={selectedForDeleteIds}
+        isBulkBusy={isBulkBusy}
+        onToggleSelectMode={handleToggleSelectMode}
+        onToggleSelectForDelete={handleToggleSelectForDelete}
+        onToggleSelectAll={handleToggleSelectAll}
+        onRequestBulkDelete={() => void handleRequestBulkDelete()}
         onToggleArmSubject={(id) =>
           setArmedSubjectId((prev) => (prev === id ? null : id))
         }
@@ -599,6 +710,16 @@ export function TimetablePage() {
         onClose={() => setDeleteDialogTarget(null)}
         onConfirmDelete={finalizeDeleteSubject}
         onArchiveInstead={handleArchiveSubjectFromDialog}
+      />
+
+      {/* Bulk Subject Delete / Archive Confirmation */}
+      <BulkDeleteSubjectsDialog
+        open={bulkDialogOpen}
+        subjects={selectedBulkSubjects}
+        usage={bulkDialogUsage}
+        onClose={() => setBulkDialogOpen(false)}
+        onConfirmDelete={handleConfirmBulkDelete}
+        onArchiveInstead={handleArchiveBatchFromDialog}
       />
     </div>
   )

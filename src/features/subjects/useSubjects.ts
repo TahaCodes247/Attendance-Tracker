@@ -200,6 +200,101 @@ export function useSubjects(semesterId: string | null) {
     [semesterId, user],
   )
 
+  const getBatchSubjectUsageCounts = useCallback(
+    async (subjectIds: string[]): Promise<SubjectUsageCounts> => {
+      if (!supabase || !user || subjectIds.length === 0) {
+        return { slotCount: 0, markedSessionCount: 0 }
+      }
+
+      const [slotsRes, markedRes] = await Promise.all([
+        supabase
+          .from('timetable_slots')
+          .select('id', { count: 'exact', head: true })
+          .eq('user_id', user.id)
+          .in('subject_id', subjectIds)
+          .eq('is_active', true),
+        supabase
+          .from('class_sessions')
+          .select('id', { count: 'exact', head: true })
+          .eq('user_id', user.id)
+          .in('subject_id', subjectIds)
+          .in('status', ['present', 'absent']),
+      ])
+
+      return {
+        slotCount: slotsRes.count ?? 0,
+        markedSessionCount: markedRes.count ?? 0,
+      }
+    },
+    [user],
+  )
+
+  const deleteSubjectsBatch = useCallback(
+    async (subjectIds: string[]): Promise<{ error: string | null }> => {
+      if (!supabase || !user || !semesterId) {
+        return { error: 'Please select an active semester first.' }
+      }
+      if (subjectIds.length === 0) {
+        return { error: null }
+      }
+
+      // Explicitly remove timetable_slots first, then delete the selected subjects
+      // (`class_sessions` and `attendance_audit_logs` cascade cleanly in Postgres).
+      const { error: slotsError } = await supabase
+        .from('timetable_slots')
+        .delete()
+        .eq('user_id', user.id)
+        .eq('semester_id', semesterId)
+        .in('subject_id', subjectIds)
+
+      if (slotsError) {
+        return { error: slotsError.message }
+      }
+
+      const { error: subjectsError } = await supabase
+        .from('subjects')
+        .delete()
+        .eq('user_id', user.id)
+        .eq('semester_id', semesterId)
+        .in('id', subjectIds)
+
+      if (subjectsError) {
+        return { error: subjectsError.message }
+      }
+
+      const deletedSet = new Set(subjectIds)
+      setSubjects((prev) => prev.filter((s) => !deletedSet.has(s.id)))
+      return { error: null }
+    },
+    [semesterId, user],
+  )
+
+  const archiveSubjectsBatch = useCallback(
+    async (subjectIds: string[]): Promise<{ error: string | null }> => {
+      if (!supabase || !user || !semesterId) {
+        return { error: 'Please select an active semester first.' }
+      }
+      if (subjectIds.length === 0) {
+        return { error: null }
+      }
+
+      const { error: updateError } = await supabase
+        .from('subjects')
+        .update({ is_archived: true })
+        .eq('user_id', user.id)
+        .eq('semester_id', semesterId)
+        .in('id', subjectIds)
+
+      if (updateError) {
+        return { error: updateError.message }
+      }
+
+      await refreshSubjects()
+      return { error: null }
+    },
+    [refreshSubjects, semesterId, user],
+  )
+
   return {
     subjects,
     isLoading,
@@ -210,5 +305,8 @@ export function useSubjects(semesterId: string | null) {
     toggleArchiveSubject,
     getSubjectUsageCounts,
     deleteSubject,
+    getBatchSubjectUsageCounts,
+    deleteSubjectsBatch,
+    archiveSubjectsBatch,
   }
 }
