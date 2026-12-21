@@ -10,12 +10,15 @@ import {
   MapPin,
   Pencil,
   Plus,
+  Trash2,
   User,
 } from 'lucide-react'
 import { useSemesters } from '@/features/semesters/SemesterContext'
 import { SemesterEmptyState } from '@/features/semesters/SemesterEmptyState'
-import { useSubjects } from '@/features/subjects/useSubjects'
+import { usePendingCount } from '@/features/calendar/PendingCountContext'
+import { useSubjects, type SubjectUsageCounts } from '@/features/subjects/useSubjects'
 import { SubjectFormDialog } from '@/features/subjects/SubjectFormDialog'
+import { DeleteSubjectDialog } from '@/features/subjects/DeleteSubjectDialog'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { cn } from '@/lib/utils'
@@ -23,6 +26,7 @@ import type { Subject, SubjectInput, SubjectType } from '@/types/domain'
 
 export function SubjectsPage() {
   const { activeSemester, isLoading: loadingSemesters } = useSemesters()
+  const { notifyScheduleChanged } = usePendingCount()
   const {
     subjects,
     isLoading: loadingSubjects,
@@ -30,6 +34,8 @@ export function SubjectsPage() {
     createSubject,
     updateSubject,
     toggleArchiveSubject,
+    getSubjectUsageCounts,
+    deleteSubject,
   } = useSubjects(activeSemester?.id ?? null)
 
   const [activeTab, setActiveTab] = useState<SubjectType>('theory')
@@ -37,6 +43,11 @@ export function SubjectsPage() {
   const [dialogOpen, setDialogOpen] = useState(false)
   const [editingSubject, setEditingSubject] = useState<Subject | null>(null)
   const [archivingId, setArchivingId] = useState<string | null>(null)
+  const [deleteTarget, setDeleteTarget] = useState<Subject | null>(null)
+  const [deleteUsage, setDeleteUsage] = useState<SubjectUsageCounts>({
+    slotCount: 0,
+    markedSessionCount: 0,
+  })
   const [actionError, setActionError] = useState<string | null>(null)
 
   const subjectById = useMemo(() => {
@@ -113,7 +124,40 @@ export function SubjectsPage() {
     setArchivingId(null)
     if (result.error) {
       setActionError(result.error)
+      return
     }
+    notifyScheduleChanged()
+  }
+
+  async function handleRequestDelete(subject: Subject) {
+    setActionError(null)
+    setArchivingId(subject.id)
+    const usage = await getSubjectUsageCounts(subject.id)
+    setArchivingId(null)
+    setDeleteUsage(usage)
+    setDeleteTarget(subject)
+  }
+
+  async function handleConfirmDelete(subject: Subject) {
+    setActionError(null)
+    const result = await deleteSubject(subject.id)
+    setDeleteTarget(null)
+    if (result.error) {
+      setActionError(result.error)
+      return
+    }
+    notifyScheduleChanged()
+  }
+
+  async function handleArchiveFromDialog(subject: Subject) {
+    setActionError(null)
+    const result = await toggleArchiveSubject(subject)
+    setDeleteTarget(null)
+    if (result.error) {
+      setActionError(result.error)
+      return
+    }
+    notifyScheduleChanged()
   }
 
   return (
@@ -331,6 +375,18 @@ export function SubjectsPage() {
                       {subject.is_archived ? 'Restore' : 'Archive'}
                     </span>
                   </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => void handleRequestDelete(subject)}
+                    disabled={isArchiving}
+                    title="Delete subject"
+                    className="text-muted-foreground hover:bg-red-50 hover:text-destructive dark:hover:bg-red-950/60"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    <span className="sm:sr-only">Delete</span>
+                  </Button>
                 </div>
               </div>
             )
@@ -347,6 +403,15 @@ export function SubjectsPage() {
         editingSubject={editingSubject}
         allSubjects={subjects}
         onSubmit={handleFormSubmit}
+      />
+
+      {/* Safe Delete / Archive Confirmation */}
+      <DeleteSubjectDialog
+        subject={deleteTarget}
+        usage={deleteUsage}
+        onClose={() => setDeleteTarget(null)}
+        onConfirmDelete={handleConfirmDelete}
+        onArchiveInstead={handleArchiveFromDialog}
       />
     </div>
   )

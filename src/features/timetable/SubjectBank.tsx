@@ -14,19 +14,23 @@ import {
 interface SubjectBankProps {
   subjects: Subject[]
   armedSubjectId: string | null
+  deletingSubjectId: string | null
   onToggleArmSubject: (subjectId: string) => void
   onDragStartSubject: (event: DragEvent<HTMLDivElement>, subject: Subject) => void
   onDragEndSubject: () => void
   onCreateSubject: (input: SubjectInput) => Promise<{ error: string | null }>
+  onRequestDeleteSubject: (subject: Subject) => void
 }
 
 export function SubjectBank({
   subjects,
   armedSubjectId,
+  deletingSubjectId,
   onToggleArmSubject,
   onDragStartSubject,
   onDragEndSubject,
   onCreateSubject,
+  onRequestDeleteSubject,
 }: SubjectBankProps) {
   const [showAddForm, setShowAddForm] = useState(subjects.length === 0)
   const [code, setCode] = useState('')
@@ -226,6 +230,7 @@ export function SubjectBank({
         <div className="flex flex-wrap gap-2">
           {subjects.map((subject) => {
             const isArmed = armedSubjectId === subject.id
+            const isDeleting = deletingSubjectId === subject.id
             return (
               <div
                 key={subject.id}
@@ -244,10 +249,11 @@ export function SubjectBank({
                 aria-pressed={isArmed}
                 title={`Drag ${subject.short_code} onto a day/period cell (or click to select)`}
                 className={cn(
-                  'group flex max-w-[230px] items-center gap-2 overflow-hidden rounded-md border bg-background pr-2.5 transition-colors select-none cursor-grab active:cursor-grabbing',
+                  'group relative flex max-w-[240px] items-center gap-2 overflow-hidden rounded-md border bg-background pr-7 transition-colors select-none cursor-grab active:cursor-grabbing',
                   isArmed
                     ? 'border-primary ring-2 ring-primary/25 bg-primary/[0.04]'
                     : 'border-border hover:bg-muted/40',
+                  isDeleting && 'opacity-60',
                 )}
               >
                 {/* Left Color Accent Bar */}
@@ -273,6 +279,32 @@ export function SubjectBank({
                     {subject.default_room ? ` · ${subject.default_room}` : ''}
                   </p>
                 </div>
+
+                {/* Subtle Delete Button (stops click-to-place & drag start) */}
+                <button
+                  type="button"
+                  draggable={false}
+                  disabled={isDeleting}
+                  onMouseDown={(e) => e.stopPropagation()}
+                  onPointerDown={(e) => e.stopPropagation()}
+                  onDragStart={(e) => {
+                    e.preventDefault()
+                    e.stopPropagation()
+                  }}
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    onRequestDeleteSubject(subject)
+                  }}
+                  aria-label={`Delete ${subject.short_code} subject card`}
+                  title={`Delete ${subject.short_code}`}
+                  className="pointer-events-auto absolute right-1 top-1 flex h-5 w-5 items-center justify-center rounded text-muted-foreground/70 transition-colors hover:bg-red-50 hover:text-destructive dark:hover:bg-red-950/60 sm:opacity-0 sm:group-hover:opacity-100 sm:focus-visible:opacity-100 cursor-pointer"
+                >
+                  {isDeleting ? (
+                    <Loader2 className="h-3 w-3 animate-spin" />
+                  ) : (
+                    <X className="h-3 w-3" />
+                  )}
+                </button>
               </div>
             )
           })}

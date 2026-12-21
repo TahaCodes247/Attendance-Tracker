@@ -8,7 +8,9 @@ import {
 } from 'lucide-react'
 import { useSemesters } from '@/features/semesters/SemesterContext'
 import { SemesterEmptyState } from '@/features/semesters/SemesterEmptyState'
-import { useSubjects } from '@/features/subjects/useSubjects'
+import { useSubjects, type SubjectUsageCounts } from '@/features/subjects/useSubjects'
+import { DeleteSubjectDialog } from '@/features/subjects/DeleteSubjectDialog'
+import { usePendingCount } from '@/features/calendar/PendingCountContext'
 import { useTimetable } from '@/features/timetable/useTimetable'
 import { SubjectBank } from '@/features/timetable/SubjectBank'
 import {
@@ -42,10 +44,15 @@ function getPeriodsStorageKey(semesterId: string): string {
 
 export function TimetablePage() {
   const { activeSemester, isLoading: loadingSemesters } = useSemesters()
+  const { notifyScheduleChanged } = usePendingCount()
   const {
     subjects,
     isLoading: loadingSubjects,
+    refreshSubjects,
     createSubject,
+    toggleArchiveSubject,
+    getSubjectUsageCounts,
+    deleteSubject,
   } = useSubjects(activeSemester?.id ?? null)
   const {
     slots,
@@ -65,6 +72,12 @@ export function TimetablePage() {
   const [editPeriodsMode, setEditPeriodsMode] = useState(false)
   const [armedSubjectId, setArmedSubjectId] = useState<string | null>(null)
   const [activeDrag, setActiveDrag] = useState<ActiveDragItem>(null)
+  const [deletingSubjectId, setDeletingSubjectId] = useState<string | null>(null)
+  const [deleteDialogTarget, setDeleteDialogTarget] = useState<Subject | null>(null)
+  const [deleteDialogUsage, setDeleteDialogUsage] = useState<SubjectUsageCounts>({
+    slotCount: 0,
+    markedSessionCount: 0,
+  })
   const [editingSlot, setEditingSlot] = useState<TimetableSlot | null>(null)
   const [busySlotId, setBusySlotId] = useState<string | null>(null)
   const [isSyncing, setIsSyncing] = useState(false)
@@ -154,6 +167,64 @@ export function TimetablePage() {
       text: `Added ${input.short_code} (${input.name}) to your Subject Bank.`,
     })
     return { error: null }
+  }
+
+  async function finalizeDeleteSubject(subject: Subject) {
+    setDeletingSubjectId(subject.id)
+    setFeedback(null)
+    const result = await deleteSubject(subject.id)
+    setDeletingSubjectId(null)
+    setDeleteDialogTarget(null)
+
+    if (result.error) {
+      setFeedback({ kind: 'error', text: result.error })
+      return
+    }
+
+    if (armedSubjectId === subject.id) {
+      setArmedSubjectId(null)
+    }
+
+    await Promise.all([refreshSubjects(), refreshTimetable()])
+    notifyScheduleChanged()
+    setFeedback({
+      kind: 'success',
+      text: `Deleted ${subject.short_code} (${subject.name}) and cleared any linked classes.`,
+    })
+  }
+
+  async function handleRequestDeleteSubject(subject: Subject) {
+    setDeletingSubjectId(subject.id)
+    setFeedback(null)
+    const usage = await getSubjectUsageCounts(subject.id)
+    setDeletingSubjectId(null)
+
+    // Unused subject with zero slots and zero marked attendance logs: delete immediately.
+    if (usage.slotCount === 0 && usage.markedSessionCount === 0) {
+      await finalizeDeleteSubject(subject)
+      return
+    }
+
+    setDeleteDialogUsage(usage)
+    setDeleteDialogTarget(subject)
+  }
+
+  async function handleArchiveSubjectFromDialog(subject: Subject) {
+    const result = await toggleArchiveSubject(subject)
+    setDeleteDialogTarget(null)
+    if (result.error) {
+      setFeedback({ kind: 'error', text: result.error })
+      return
+    }
+    if (armedSubjectId === subject.id) {
+      setArmedSubjectId(null)
+    }
+    await refreshTimetable()
+    notifyScheduleChanged()
+    setFeedback({
+      kind: 'success',
+      text: `Archived ${subject.short_code} — hidden from palette with attendance history preserved.`,
+    })
   }
 
   function handleDragStartSubject(event: DragEvent<HTMLDivElement>, subject: Subject) {
@@ -463,12 +534,14 @@ export function TimetablePage() {
       <SubjectBank
         subjects={activeSubjects}
         armedSubjectId={armedSubjectId}
+        deletingSubjectId={deletingSubjectId}
         onToggleArmSubject={(id) =>
           setArmedSubjectId((prev) => (prev === id ? null : id))
         }
         onDragStartSubject={handleDragStartSubject}
         onDragEndSubject={handleDragEnd}
         onCreateSubject={handleQuickCreateSubject}
+        onRequestDeleteSubject={(subject) => void handleRequestDeleteSubject(subject)}
       />
 
       {/* Interactive Weekly Period Grid */}
@@ -517,6 +590,15 @@ export function TimetablePage() {
         activeSemester={activeSemester}
         onClose={() => setHolidaysOpen(false)}
         onChanged={() => refreshTimetable()}
+      />
+
+      {/* Safe Subject Delete / Archive Confirmation */}
+      <DeleteSubjectDialog
+        subject={deleteDialogTarget}
+        usage={deleteDialogUsage}
+        onClose={() => setDeleteDialogTarget(null)}
+        onConfirmDelete={finalizeDeleteSubject}
+        onArchiveInstead={handleArchiveSubjectFromDialog}
       />
     </div>
   )

@@ -8,6 +8,11 @@ interface SubjectActionResult {
   subject?: Subject
 }
 
+export interface SubjectUsageCounts {
+  slotCount: number
+  markedSessionCount: number
+}
+
 export function useSubjects(semesterId: string | null) {
   const { user } = useAuth()
   const [subjects, setSubjects] = useState<Subject[]>([])
@@ -141,6 +146,60 @@ export function useSubjects(semesterId: string | null) {
     [refreshSubjects, semesterId, user],
   )
 
+  const getSubjectUsageCounts = useCallback(
+    async (subjectId: string): Promise<SubjectUsageCounts> => {
+      if (!supabase || !user) {
+        return { slotCount: 0, markedSessionCount: 0 }
+      }
+
+      const [slotsRes, markedRes] = await Promise.all([
+        supabase
+          .from('timetable_slots')
+          .select('id', { count: 'exact', head: true })
+          .eq('user_id', user.id)
+          .eq('subject_id', subjectId)
+          .eq('is_active', true),
+        supabase
+          .from('class_sessions')
+          .select('id', { count: 'exact', head: true })
+          .eq('user_id', user.id)
+          .eq('subject_id', subjectId)
+          .in('status', ['present', 'absent']),
+      ])
+
+      return {
+        slotCount: slotsRes.count ?? 0,
+        markedSessionCount: markedRes.count ?? 0,
+      }
+    },
+    [user],
+  )
+
+  const deleteSubject = useCallback(
+    async (subjectId: string): Promise<{ error: string | null }> => {
+      if (!supabase || !user || !semesterId) {
+        return { error: 'Please select an active semester first.' }
+      }
+
+      // `timetable_slots`, `class_sessions`, and `attendance_audit_logs` use ON DELETE CASCADE
+      // on `subjects.id`, so removing the subject row cascades cleanly without FK errors.
+      const { error: deleteError } = await supabase
+        .from('subjects')
+        .delete()
+        .eq('id', subjectId)
+        .eq('user_id', user.id)
+        .eq('semester_id', semesterId)
+
+      if (deleteError) {
+        return { error: deleteError.message }
+      }
+
+      setSubjects((prev) => prev.filter((s) => s.id !== subjectId))
+      return { error: null }
+    },
+    [semesterId, user],
+  )
+
   return {
     subjects,
     isLoading,
@@ -149,5 +208,7 @@ export function useSubjects(semesterId: string | null) {
     createSubject,
     updateSubject,
     toggleArchiveSubject,
+    getSubjectUsageCounts,
+    deleteSubject,
   }
 }
